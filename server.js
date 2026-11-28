@@ -33,13 +33,58 @@ const memoryCache = {
 };
 
 // ---------------------------------------------------------------------------
-// 伺服器暫存金庫 (6位數代碼，TTL 24h，最多 500 個槽位)
+// 伺服器暫存金庫 (6位數代碼，TTL 24h)
+// 儲存層級（自動偵測）：
+//  1. Upstash / Vercel KV REST API (KV_REST_API_URL / UPSTASH_REDIS_REST_URL)
+//  2. Vercel Runtime Cache (@vercel/functions getCache) — 跨 Serverless 實例共用
+//  3. 本機模式 (!VERCEL)：.vault_local.json 磁碟持久化 + 記憶體
 // ---------------------------------------------------------------------------
-const vaultStore = new Map(); // code -> { payload, createdAt, expiresAt }
+const vaultStore = new Map(); // code -> { payload, label, createdAt, expiresAt }
 const VAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 小時
+const VAULT_TTL_SEC = Math.floor(VAULT_TTL_MS / 1000);
 const VAULT_MAX_SLOTS = 500;
 const VAULT_MAX_BYTES = 512 * 1024; // 每份 512 KB 上限
 const LOCAL_VAULT_FILE = !process.env.VERCEL ? path.join(__dirname, '.vault_local.json') : null;
+
+let vercelGetCache = null;
+try {
+  const vf = require('@vercel/functions');
+  if (typeof vf.getCache === 'function') vercelGetCache = vf.getCache;
+} catch (e) {
+  // @vercel/functions optional fallback
+}
+
+function getVercelRequestContext() {
+  try {
+    return globalThis[Symbol.for('@vercel/request-context')]?.get?.() ?? {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function getRedisRestConfig() {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  return (url && token) ? { url: url.replace(/\/+$/, ''), token } : null;
+}
+
+function hasSharedRuntimeCache() {
+  if (!vercelGetCache) return false;
+  if (getVercelRequestContext()?.cache) return true;
+  return Boolean(
+    process.env.RUNTIME_CACHE_ENDPOINT &&
+    process.env.RUNTIME_CACHE_HEADERS &&
+    process.env.RUNTIME_CACHE_DISABLE_BUILD_CACHE !== 'true'
+  );
+}
+
+function getRuntimeVaultCache() {
+  if (!vercelGetCache) return null;
+  return vercelGetCache({
+    namespace: 'le_vault_v1',
+    keyHashFunction: (k) => String(k),
+  });
+}
 
 function loadLocalVaultFromDisk() {
   if (!LOCAL_VAULT_FILE) return;
@@ -80,13 +125,96 @@ function vaultCleanup() {
   if (removed) saveLocalVaultToDisk();
 }
 
-function vaultGenCode() {
-  // 產生不重複的 6 位數代碼 (000000–999999)
-  let attempts = 0;
-  while (attempts < 1000) {
+async function vaultGetEntry(code) {
+  const redis = getRedisRestConfig();
+  if (redis) {
+    try {
+      const r = await fetch(`${redis.url}/get/${encodeURIComponent(`vault:${code}`)}`, {
+        headers: { Authorization: `Bearer ${redis.token}` },
+      });
+      if (r.ok) {
+        const json = await r.json();
+        if (json?.result) {
+          return typeof json.result === 'string' ? JSON.parse(json.result) : json.result;
+        }
+      }
+    } catch (e) {
+      console.warn('[Vault Redis GET]', e.message);
+    }
+  }
+
+  if (hasSharedRuntimeCache()) {
+    try {
+      const cache = getRuntimeVaultCache();
+      const entry = await cache.get(`vault:${code}`);
+      if (entry) return entry;
+    } catch (e) {
+      console.warn('[Vault RuntimeCache GET]', e.message);
+    }
+  }
+
+  vaultCleanup();
+  return vaultStore.get(code) || null;
+}
+
+async function vaultSetEntry(code, entry) {
+  const redis = getRedisRestConfig();
+  if (redis) {
+    const r = await fetch(`${redis.url}/set/${encodeURIComponent(`vault:${code}`)}?EX=${VAULT_TTL_SEC}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(entry),
+    });
+    if (!r.ok) {
+      const txt = await r.text().catch(() => '');
+      throw new Error(`Redis 寫入失敗 (${r.status}): ${txt}`);
+    }
+    vaultStore.set(code, entry);
+    return { backend: 'redis', ephemeral: false };
+  }
+
+  if (hasSharedRuntimeCache()) {
+    const cache = getRuntimeVaultCache();
+    await cache.set(`vault:${code}`, entry, {
+      ttl: VAULT_TTL_SEC,
+      name: `vault-${code}`,
+    });
+    vaultStore.set(code, entry);
+    return { backend: 'runtime-cache', ephemeral: false };
+  }
+
+  // Local disk or Vercel ephemeral fallback
+  if (vaultStore.size >= VAULT_MAX_SLOTS) {
+    let oldest = null, oldestTime = Infinity;
+    for (const [k, v] of vaultStore) {
+      if (v.createdAt < oldestTime) { oldestTime = v.createdAt; oldest = k; }
+    }
+    if (oldest) vaultStore.delete(oldest);
+  }
+  vaultStore.set(code, entry);
+  saveLocalVaultToDisk();
+  return {
+    backend: process.env.VERCEL ? 'memory-ephemeral' : 'local-disk',
+    ephemeral: Boolean(process.env.VERCEL),
+  };
+}
+
+async function vaultDeleteEntry(code) {
+  vaultStore.delete(code);
+  saveLocalVaultToDisk();
+  if (hasSharedRuntimeCache()) {
+    try { await getRuntimeVaultCache().delete(`vault:${code}`); } catch (_) {}
+  }
+}
+
+async function vaultGenCode() {
+  for (let attempts = 0; attempts < 50; attempts++) {
     const code = String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
-    if (!vaultStore.has(code)) return code;
-    attempts++;
+    const existing = await vaultGetEntry(code);
+    if (!existing) return code;
   }
   return null;
 }
@@ -512,91 +640,94 @@ app.get('/api/rates', async (req, res) => {
 
 // 7. Vault — Save (POST /api/vault/save)
 // Body: { payload: <any JSON>, label?: string }
-// Returns: { code: "XXXXXX", expiresAt: <ISO string> }
-app.post('/api/vault/save', (req, res) => {
-  vaultCleanup();
-
-  if (vaultStore.size >= VAULT_MAX_SLOTS) {
-    // 淘汰最舊的槽位
-    let oldest = null, oldestTime = Infinity;
-    for (const [code, entry] of vaultStore) {
-      if (entry.createdAt < oldestTime) { oldestTime = entry.createdAt; oldest = code; }
+// Returns: { code: "XXXXXX", expiresAt: <ISO string>, backend, ephemeral }
+app.post('/api/vault/save', async (req, res) => {
+  try {
+    const bodyStr = JSON.stringify(req.body?.payload);
+    if (!bodyStr || bodyStr.length > VAULT_MAX_BYTES) {
+      return res.status(400).json({ error: '資料格式錯誤或超過 512 KB 上限' });
     }
-    if (oldest) vaultStore.delete(oldest);
+
+    const code = await vaultGenCode();
+    if (!code) return res.status(503).json({ error: '暫存空間已滿，請稍後再試' });
+
+    const now = Date.now();
+    const expiresAt = now + VAULT_TTL_MS;
+    const entry = {
+      payload: req.body.payload,
+      label: String(req.body?.label || '').slice(0, 64),
+      createdAt: now,
+      expiresAt,
+    };
+
+    const meta = await vaultSetEntry(code, entry);
+
+    return res.json({
+      success: true,
+      code,
+      expiresAt: new Date(expiresAt).toISOString(),
+      expiresSec: VAULT_TTL_SEC,
+      backend: meta.backend,
+      ephemeral: meta.ephemeral,
+    });
+  } catch (err) {
+    console.error('[/api/vault/save]', err.message);
+    return res.status(500).json({ error: '暫存寫入失敗：' + err.message });
   }
-
-  const bodyStr = JSON.stringify(req.body?.payload);
-  if (!bodyStr || bodyStr.length > VAULT_MAX_BYTES) {
-    return res.status(400).json({ error: '資料格式錯誤或超過 512 KB 上限' });
-  }
-
-  const code = vaultGenCode();
-  if (!code) return res.status(503).json({ error: '暫存空間已滿，請稍後再試' });
-
-  const now = Date.now();
-  const expiresAt = now + VAULT_TTL_MS;
-  vaultStore.set(code, {
-    payload: req.body.payload,
-    label: String(req.body?.label || '').slice(0, 64),
-    createdAt: now,
-    expiresAt,
-  });
-  saveLocalVaultToDisk();
-
-  return res.json({
-    success: true,
-    code,
-    expiresAt: new Date(expiresAt).toISOString(),
-    expiresSec: Math.floor(VAULT_TTL_MS / 1000),
-  });
 });
 
 // 7b. Vault — Load (GET /api/vault/load/:code)
 // Returns: { code, payload, label, createdAt, expiresAt }
-app.get('/api/vault/load/:code', (req, res) => {
-  vaultCleanup();
-  const code = String(req.params.code || '').trim();
-  if (!/^\d{6}$/.test(code)) {
-    return res.status(400).json({ error: '代碼格式錯誤（需為 6 位數字）' });
+app.get('/api/vault/load/:code', async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: '代碼格式錯誤（需為 6 位數字）' });
+    }
+    const entry = await vaultGetEntry(code);
+    if (!entry) {
+      return res.status(404).json({ error: '找不到此代碼，可能已過期或不存在' });
+    }
+    if (entry.expiresAt <= Date.now()) {
+      await vaultDeleteEntry(code);
+      return res.status(410).json({ error: '此暫存代碼已過期（24 小時有效）' });
+    }
+    return res.json({
+      success: true,
+      code,
+      label: entry.label,
+      payload: entry.payload,
+      createdAt: new Date(entry.createdAt).toISOString(),
+      expiresAt: new Date(entry.expiresAt).toISOString(),
+    });
+  } catch (err) {
+    console.error('[/api/vault/load]', err.message);
+    return res.status(500).json({ error: '讀取失敗：' + err.message });
   }
-  const entry = vaultStore.get(code);
-  if (!entry) {
-    return res.status(404).json({ error: '找不到此代碼，可能已過期或不存在' });
-  }
-  if (entry.expiresAt <= Date.now()) {
-    vaultStore.delete(code);
-    saveLocalVaultToDisk();
-    return res.status(410).json({ error: '此暫存代碼已過期（24 小時有效）' });
-  }
-  return res.json({
-    success: true,
-    code,
-    label: entry.label,
-    payload: entry.payload,
-    createdAt: new Date(entry.createdAt).toISOString(),
-    expiresAt: new Date(entry.expiresAt).toISOString(),
-  });
 });
 
 // 7c. Vault — Info (GET /api/vault/info/:code) — 只確認代碼是否存在，不回傳資料
-app.get('/api/vault/info/:code', (req, res) => {
-  vaultCleanup();
-  const code = String(req.params.code || '').trim();
-  if (!/^\d{6}$/.test(code)) {
-    return res.status(400).json({ error: '代碼格式錯誤（需為 6 位數字）' });
+app.get('/api/vault/info/:code', async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: '代碼格式錯誤（需為 6 位數字）' });
+    }
+    const entry = await vaultGetEntry(code);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      return res.status(404).json({ exists: false });
+    }
+    return res.json({
+      exists: true,
+      code,
+      label: entry.label,
+      createdAt: new Date(entry.createdAt).toISOString(),
+      expiresAt: new Date(entry.expiresAt).toISOString(),
+      remainingSec: Math.max(0, Math.floor((entry.expiresAt - Date.now()) / 1000)),
+    });
+  } catch (err) {
+    return res.status(500).json({ exists: false, error: err.message });
   }
-  const entry = vaultStore.get(code);
-  if (!entry || entry.expiresAt <= Date.now()) {
-    return res.status(404).json({ exists: false });
-  }
-  return res.json({
-    exists: true,
-    code,
-    label: entry.label,
-    createdAt: new Date(entry.createdAt).toISOString(),
-    expiresAt: new Date(entry.expiresAt).toISOString(),
-    remainingSec: Math.max(0, Math.floor((entry.expiresAt - Date.now()) / 1000)),
-  });
 });
 
 app.use('/api', (req, res) => {

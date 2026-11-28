@@ -1687,6 +1687,11 @@ window.GlobalPortfolio = (() => {
 
       if (resultEl) {
         resultEl.style.display = 'block';
+        const ephemeralWarn = json.ephemeral
+          ? `<div style="margin-top:8px;padding:7px 9px;border-radius:7px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;font-size:11px;line-height:1.45;">
+               ⚠️ 目前 Vercel 尚未掛載 Redis／Runtime Cache，6 位數代碼為單機暫存、跨請求可能失效；建議同步點擊上方「⬇️ 匯出備份檔」保存，或在 Vercel 連結免費 Upstash Redis。
+             </div>`
+          : '';
         resultEl.innerHTML = `
           <div style="background:#0f2a1a;border:1px solid #22c55e;border-radius:10px;padding:12px 14px;">
             <div style="font-size:11px;color:#86efac;margin-bottom:6px;">✅ 上傳成功！請記住以下代碼：</div>
@@ -1694,6 +1699,7 @@ window.GlobalPortfolio = (() => {
                         font-family:monospace;background:#052e16;border-radius:8px;padding:10px 0;margin:6px 0;">${escapeHtml(json.code)}</div>
             <div style="font-size:11px;color:#6ee7b7;text-align:center;">有效至：${expiresStr}（24小時）</div>
             ${label ? `<div style="font-size:11px;color:#86efac;text-align:center;margin-top:4px;">備註：${escapeHtml(label)}</div>` : ''}
+            ${ephemeralWarn}
             <button type="button" onclick="navigator.clipboard?.writeText('${escapeHtml(json.code)}').then(()=>window.showToast&&window.showToast('代碼已複製','success'))"
               style="display:block;width:100%;margin-top:8px;padding:6px;background:#166534;border:none;border-radius:8px;color:#bbf7d0;font-size:12px;cursor:pointer;">
               📋 複製代碼

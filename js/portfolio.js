@@ -45,9 +45,17 @@ window.GlobalPortfolio = (() => {
     'QLD':    { market: 'us', key: 'QLD',    label: 'QLD' },
   };
 
-  function matchCoreTicker(symbol) {
+  function matchCoreTicker(symbol, name = '') {
     const clean = String(symbol || '').trim().toUpperCase().replace(/\.(TW|TWO)$/i, '');
-    return CORE_TICKER_MAP[clean] || null;
+    if (CORE_TICKER_MAP[clean]) return CORE_TICKER_MAP[clean];
+    const n = String(name || '').trim().toUpperCase();
+    if (!n) return null;
+    if (n.includes('00631L') || n.includes('台灣50正2') || n.includes('0050正2')) return CORE_TICKER_MAP['00631L'];
+    if (n.includes('00685L') || n.includes('加權正2')) return CORE_TICKER_MAP['00685L'];
+    if ((n.includes('0050') || n.includes('元大台灣50')) && !n.includes('正2') && !n.includes('反1')) return CORE_TICKER_MAP['0050'];
+    if (/\bQQQM\b/.test(n)) return CORE_TICKER_MAP['QQQM'];
+    if (/\bQLD\b/.test(n)) return CORE_TICKER_MAP['QLD'];
+    return null;
   }
 
   function getCoreFromOtherAssets(data) {
@@ -60,7 +68,7 @@ window.GlobalPortfolio = (() => {
     };
     const buckets = {};
     (d.otherAssets || []).forEach(a => {
-      const m = matchCoreTicker(a.symbol);
+      const m = matchCoreTicker(a.symbol, a.name);
       const shares = Number(a.shares) || 0;
       if (!m || shares <= 0) return;
       const bucketId = `${m.market}:${m.key}`;
@@ -567,15 +575,15 @@ window.GlobalPortfolio = (() => {
     const usdTwd = getActiveUsdTwd(data);
     const core = calcCoreHoldingsStats(data);
     const ce = data.coreExtras || {};
+    const autoSyncOn = window.state?.settings?.autoSyncFromPortfolio !== false;
 
-    const coreDividendsTWD = (Number(ce.twDividends) || 0) + (Number(ce.usDividends) || 0) * usdTwd;
-    const coreRealizedTWD  = (Number(ce.twRealized) || 0)  + (Number(ce.usRealized) || 0)  * usdTwd;
+    let coreDividendsTWD = (Number(ce.twDividends) || 0) + (Number(ce.usDividends) || 0) * usdTwd;
+    let coreRealizedTWD  = (Number(ce.twRealized) || 0)  + (Number(ce.usRealized) || 0)  * usdTwd;
 
-    const coreEqValTWD  = core.twEqVal + core.usEqValTWD;
-    const coreEqCostTWD = core.twEqCost + core.usEqCostTWD;
-    const coreEqPnlTWD  = core.twEqPnl + core.usEqPnlTWD;
-    const coreCompPnlTWD = coreEqPnlTWD + coreDividendsTWD + coreRealizedTWD;
-    const coreCashTWD   = core.twCash + core.usCashTWD;
+    let coreEqValTWD  = core.twEqVal + core.usEqValTWD;
+    let coreEqCostTWD = core.twEqCost + core.usEqCostTWD;
+    let coreEqPnlTWD  = core.twEqPnl + core.usEqPnlTWD;
+    const coreCashTWD = core.twCash + core.usCashTWD;
 
     // Enrich other holdings
     let otherEqValTWD = 0, otherEqCostTWD = 0, otherEqPnlTWD = 0;
@@ -585,12 +593,26 @@ window.GlobalPortfolio = (() => {
     let twdTotalAssets = core.twEqVal + core.twCash;
     let usdTotalTWD = core.usEqValTWD + core.usCashTWD;
 
+    const twBatch = window.state?.tw?.batch || {};
+    const usBatch = window.state?.us?.batch || {};
+
     const enrichedOther = data.otherAssets.map(a => {
       const fx = getFxRate(a.currency, data);
       const shares = Number(a.shares) || 0;
       const hasManual = a.manualPrice != null && a.manualPrice > 0;
-      const curPrice = hasManual ? Number(a.manualPrice) : (Number(a.livePrice) || Number(a.avgCost) || 0);
       const isCash = CASH_ASSET_TYPES.has(a.type);
+      const coreMatch = (!isCash && autoSyncOn) ? matchCoreTicker(a.symbol, a.name) : null;
+
+      let batchQuote = null;
+      if (coreMatch && !hasManual) {
+        batchQuote = coreMatch.market === 'tw'
+          ? twBatch[`${coreMatch.key}.TW`]
+          : usBatch[coreMatch.key];
+      }
+
+      const curPrice = hasManual
+        ? Number(a.manualPrice)
+        : (Number(a.livePrice) || Number(batchQuote?.price) || Number(a.avgCost) || 0);
       const valOrig = shares * curPrice;
       const hasCost = (Number(a.totalCost) > 0 || Number(a.avgCost) > 0);
       const costOrig = Number(a.totalCost) > 0
@@ -606,27 +628,70 @@ window.GlobalPortfolio = (() => {
       const compRoiPct = costTWD > 0 ? (compPnlTWD / costTWD) * 100 : 0;
       const unrealRoiPct = costTWD > 0 ? (unrealizedTWD / costTWD) * 100 : 0;
 
-      const todayPnlTWD = (!isCash && !hasManual && a.prevClose > 0 && a.livePrice > 0)
-        ? (Number(a.livePrice) - Number(a.prevClose)) * shares * fx
+      const livePx = Number(a.livePrice) || Number(batchQuote?.price) || 0;
+      const prevPx = Number(a.prevClose) || Number(batchQuote?.prevClose) || 0;
+      const todayPnlTWD = (!isCash && !hasManual && prevPx > 0 && livePx > 0)
+        ? (livePx - prevPx) * shares * fx
         : 0;
 
-      const lev = isCash ? 0 : (Number(a.leverageMult) || 1);
+      const defaultLev = (coreMatch && (coreMatch.key === '00631L' || coreMatch.key === '00685L' || coreMatch.key === 'QLD')) ? 2 : 1;
+      const lev = isCash ? 0 : (Number(a.leverageMult) || defaultLev);
       const exposureTWD = valTWD * lev;
 
-      if (isCash) {
+      if (coreMatch) {
+        // 核心策略標的：歸入「正二策略核心」，不重複計入「其他持股」
+        if (coreMatch.market === 'tw') {
+          core.twEqVal += valTWD;
+          core.twEqCost += costTWD;
+          core.twEqPnl += unrealizedTWD;
+          core.twTodayPnl += todayPnlTWD;
+          core.twExposure += exposureTWD;
+        } else {
+          core.usEqValTWD += valTWD;
+          core.usEqCostTWD += costTWD;
+          core.usEqPnlTWD += unrealizedTWD;
+          core.usTodayPnlTWD += todayPnlTWD;
+          core.usExposureTWD += exposureTWD;
+        }
+        coreEqValTWD += valTWD;
+        coreEqCostTWD += costTWD;
+        coreEqPnlTWD += unrealizedTWD;
+        coreDividendsTWD += divTWD;
+        coreRealizedTWD += realTWD;
+        core.items.push({
+          market: coreMatch.market.toUpperCase(),
+          symbol: coreMatch.key,
+          name: a.name || coreMatch.label,
+          currency: a.currency || (coreMatch.market === 'tw' ? 'TWD' : 'USD'),
+          shares,
+          price: curPrice,
+          avgCost: Number(a.avgCost) || (shares > 0 && costOrig > 0 ? costOrig / shares : 0),
+          valTWD,
+          costTWD,
+          pnlTWD: unrealizedTWD,
+          roiPct: costTWD > 0 ? (unrealizedTWD / costTWD) * 100 : 0,
+          todayPnlTWD,
+          lev,
+          hasCost,
+          fromOtherAssets: true,
+        });
+      } else if (isCash) {
         otherCashTWD += valTWD;
+        otherDividendsTWD += divTWD;
+        otherRealizedTWD += realTWD;
+        otherTodayPnlTWD += todayPnlTWD;
+        otherExposureTWD += exposureTWD;
       } else {
         otherEqValTWD += valTWD;
         otherEqCostTWD += costTWD;
         otherEqPnlTWD += unrealizedTWD;
         if (a.currency === 'USD') otherUsBucketTWD += valTWD;
         else otherTwBucketTWD += valTWD;
+        otherDividendsTWD += divTWD;
+        otherRealizedTWD += realTWD;
+        otherTodayPnlTWD += todayPnlTWD;
+        otherExposureTWD += exposureTWD;
       }
-
-      otherDividendsTWD += divTWD;
-      otherRealizedTWD += realTWD;
-      otherTodayPnlTWD += todayPnlTWD;
-      otherExposureTWD += exposureTWD;
 
       if (a.currency === 'USD') usdTotalTWD += valTWD;
       else twdTotalAssets += valTWD;
@@ -635,6 +700,7 @@ window.GlobalPortfolio = (() => {
         ...a,
         curPrice,
         isCash,
+        isCoreLinked: Boolean(coreMatch),
         hasCost,
         valOrig,
         costOrig,
@@ -651,6 +717,8 @@ window.GlobalPortfolio = (() => {
         exposureTWD,
       };
     });
+
+    const coreCompPnlTWD = coreEqPnlTWD + coreDividendsTWD + coreRealizedTWD;
 
     const totalInvestedVal = coreEqValTWD + otherEqValTWD;
     const totalInvestedCost = coreEqCostTWD + otherEqCostTWD;
@@ -1050,7 +1118,7 @@ window.GlobalPortfolio = (() => {
         </div>
         ${s.core.linkedFromOtherLabels?.length > 0
           ? `<div style="font-size:11px;color:#93c5fd;background:rgba(59,130,246,0.09);border:1px solid rgba(59,130,246,0.28);border-radius:8px;padding:7px 10px;margin-bottom:10px;">
-               🔗 <strong>${escapeHtml(s.core.linkedFromOtherLabels.join('、'))}</strong> 已從上方「其他持股與自訂資產明細」自動同步至「⚙️ 設定」，故維持在上方計算總額，<strong>不重複計入</strong>本表。
+               🔗 <strong>${escapeHtml(s.core.linkedFromOtherLabels.join('、'))}</strong> 已自動從「全部資產明細」連動納入正二核心部位與「⚙️ 設定」（僅計算一次，不重複加總）。
              </div>`
           : ''}
         <div class="pf-core-table-wrap">
@@ -1066,10 +1134,10 @@ window.GlobalPortfolio = (() => {
             </thead>
             <tbody>
               ${s.core.items.length === 0 && s.coreCashTWD === 0
-                ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px;">${s.core.linkedFromOtherLabels?.length > 0 ? '核心持股皆已由上方「全資產明細」連動管理' : '尚未於「⚙️ 設定」填入核心持股或現金'}</td></tr>`
+                ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px;">尚未於「⚙️ 設定」或「全部資產」填入核心持股或現金</td></tr>`
                 : s.core.items.map(it => `
                     <tr>
-                      <td><strong>${escapeHtml(it.name || it.symbol)}</strong> <span class="pf-tag-mini">${it.market === 'TW' ? '台股' : '美股'}${it.lev > 1 ? ` · ${it.lev}倍` : ''}</span></td>
+                      <td><strong>${escapeHtml(it.name || it.symbol)}</strong> <span class="pf-tag-mini">${it.market === 'TW' ? '台股' : '美股'}${it.lev > 1 ? ` · ${it.lev}倍` : ''}</span>${it.fromOtherAssets ? ' <span class="pf-tag-sync">🔗 全資產同步</span>' : ''}</td>
                       <td>${it.shares.toLocaleString()} 股 / ${fmtOrig(it.price, it.currency)}</td>
                       <td>${fmtTWD(it.costTWD)}${!it.hasCost ? ' <span class="pf-tag-warn">未填均價</span>' : ''}</td>
                       <td><strong>${fmtTWD(it.valTWD)}</strong></td>
@@ -1102,8 +1170,8 @@ window.GlobalPortfolio = (() => {
     const extraBadge = (item.divTWD > 0 || item.realTWD !== 0)
       ? `<span class="pf-tag-div">含息/已實現</span>`
       : '';
-    const syncTag = (matchCoreTicker(item.symbol) && window.state?.settings?.autoSyncFromPortfolio !== false)
-      ? `<span class="pf-tag-sync">🔗 已同步至設定</span>`
+    const syncTag = (matchCoreTicker(item.symbol, item.name) && window.state?.settings?.autoSyncFromPortfolio !== false)
+      ? `<span class="pf-tag-sync">🔗 已連動正二核心</span>`
       : '';
 
     const currText = item.currency === 'TWD' ? '新台幣' : (item.currency === 'USD' ? '美元' : item.currency);

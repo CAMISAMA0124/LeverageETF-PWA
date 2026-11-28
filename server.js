@@ -30,6 +30,32 @@ const memoryCache = {
   twDirectoryTime: 0,
 };
 
+// ---------------------------------------------------------------------------
+// 伺服器暫存金庫 (6位數代碼，TTL 24h，最多 500 個槽位)
+// ---------------------------------------------------------------------------
+const vaultStore = new Map(); // code -> { payload, createdAt, expiresAt }
+const VAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 小時
+const VAULT_MAX_SLOTS = 500;
+const VAULT_MAX_BYTES = 512 * 1024; // 每份 512 KB 上限
+
+function vaultCleanup() {
+  const now = Date.now();
+  for (const [code, entry] of vaultStore) {
+    if (entry.expiresAt <= now) vaultStore.delete(code);
+  }
+}
+
+function vaultGenCode() {
+  // 產生不重複的 6 位數代碼 (000000–999999)
+  let attempts = 0;
+  while (attempts < 1000) {
+    const code = String(Math.floor(Math.random() * 1000000)).padStart(6, '0');
+    if (!vaultStore.has(code)) return code;
+    attempts++;
+  }
+  return null;
+}
+
 const TTL_QUOTE = 20 * 1000;            // 20s for real-time quotes
 const TTL_HISTORY = 30 * 60 * 1000;     // 30min for historical bars
 const TTL_BUNDLE = 20 * 1000;           // 20s for unified bundle
@@ -447,6 +473,93 @@ app.get('/api/rates', async (req, res) => {
       updatedAt: now,
     });
   }
+});
+
+// 7. Vault — Save (POST /api/vault/save)
+// Body: { payload: <any JSON>, label?: string }
+// Returns: { code: "XXXXXX", expiresAt: <ISO string> }
+app.post('/api/vault/save', (req, res) => {
+  vaultCleanup();
+
+  if (vaultStore.size >= VAULT_MAX_SLOTS) {
+    // 淘汰最舊的槽位
+    let oldest = null, oldestTime = Infinity;
+    for (const [code, entry] of vaultStore) {
+      if (entry.createdAt < oldestTime) { oldestTime = entry.createdAt; oldest = code; }
+    }
+    if (oldest) vaultStore.delete(oldest);
+  }
+
+  const bodyStr = JSON.stringify(req.body?.payload);
+  if (!bodyStr || bodyStr.length > VAULT_MAX_BYTES) {
+    return res.status(400).json({ error: '資料格式錯誤或超過 512 KB 上限' });
+  }
+
+  const code = vaultGenCode();
+  if (!code) return res.status(503).json({ error: '暫存空間已滿，請稍後再試' });
+
+  const now = Date.now();
+  const expiresAt = now + VAULT_TTL_MS;
+  vaultStore.set(code, {
+    payload: req.body.payload,
+    label: String(req.body?.label || '').slice(0, 64),
+    createdAt: now,
+    expiresAt,
+  });
+
+  return res.json({
+    success: true,
+    code,
+    expiresAt: new Date(expiresAt).toISOString(),
+    expiresSec: Math.floor(VAULT_TTL_MS / 1000),
+  });
+});
+
+// 7b. Vault — Load (GET /api/vault/load/:code)
+// Returns: { code, payload, label, createdAt, expiresAt }
+app.get('/api/vault/load/:code', (req, res) => {
+  vaultCleanup();
+  const code = String(req.params.code || '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    return res.status(400).json({ error: '代碼格式錯誤（需為 6 位數字）' });
+  }
+  const entry = vaultStore.get(code);
+  if (!entry) {
+    return res.status(404).json({ error: '找不到此代碼，可能已過期或不存在' });
+  }
+  if (entry.expiresAt <= Date.now()) {
+    vaultStore.delete(code);
+    return res.status(410).json({ error: '此暫存代碼已過期（24 小時有效）' });
+  }
+  return res.json({
+    success: true,
+    code,
+    label: entry.label,
+    payload: entry.payload,
+    createdAt: new Date(entry.createdAt).toISOString(),
+    expiresAt: new Date(entry.expiresAt).toISOString(),
+  });
+});
+
+// 7c. Vault — Info (GET /api/vault/info/:code) — 只確認代碼是否存在，不回傳資料
+app.get('/api/vault/info/:code', (req, res) => {
+  vaultCleanup();
+  const code = String(req.params.code || '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    return res.status(400).json({ error: '代碼格式錯誤（需為 6 位數字）' });
+  }
+  const entry = vaultStore.get(code);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    return res.status(404).json({ exists: false });
+  }
+  return res.json({
+    exists: true,
+    code,
+    label: entry.label,
+    createdAt: new Date(entry.createdAt).toISOString(),
+    expiresAt: new Date(entry.expiresAt).toISOString(),
+    remainingSec: Math.max(0, Math.floor((entry.expiresAt - Date.now()) / 1000)),
+  });
 });
 
 app.use('/api', (req, res) => {

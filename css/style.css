@@ -3204,6 +3204,21 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
   padding: 8px;
   box-sizing: border-box;
 }
+
+/* ☁️ 伺服器暫存金庫 */
+.pf-vault-box {
+  background: rgba(99,102,241,0.06);
+  border-color: rgba(99,102,241,0.4) !important;
+}
+.pf-vault-box input[type="text"] {
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.pf-vault-box input[type="text"]:focus {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px rgba(99,102,241,0.25);
+}
 .text-pos { color: var(--success) !important; }
 .text-neg { color: var(--danger) !important; }
 .text-sec { color: var(--text-sec); }

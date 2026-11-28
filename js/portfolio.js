@@ -1375,6 +1375,38 @@ window.GlobalPortfolio = (() => {
             </label>
           </div>
         </div>
+
+        <!-- ☁️ 伺服器暫存金庫 (6位數代碼) -->
+        <div class="pf-backup-box pf-vault-box" style="margin-top:14px;border-color:#6366f1;">
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;color:#6366f1;">☁️ 伺服器暫存版本（6位數代碼）</div>
+          <div style="font-size:11px;color:#8b8fa8;margin-bottom:10px;">將目前設定暫存於伺服器，取得 6 位數代碼，於任何裝置輸入代碼即可還原。<br>⏰ 有效期限：<strong>24 小時</strong></div>
+
+          <!-- 儲存區 -->
+          <div style="margin-bottom:10px;">
+            <div style="font-size:11px;font-weight:600;color:#a5b4fc;margin-bottom:6px;">📤 上傳暫存</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input type="text" id="pfVaultLabel" placeholder="備註名稱（選填）" maxlength="20"
+                style="flex:1;min-width:120px;padding:6px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:12px;">
+              <button type="button" class="pf-btn" id="btnVaultSave" style="background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;"
+                onclick="GlobalPortfolio.vaultSave()">☁️ 上傳取碼</button>
+            </div>
+            <div id="pfVaultSaveResult" style="margin-top:8px;display:none;"></div>
+          </div>
+
+          <div style="border-top:1px solid #1e293b;margin:10px 0;"></div>
+
+          <!-- 還原區 -->
+          <div>
+            <div style="font-size:11px;font-weight:600;color:#a5b4fc;margin-bottom:6px;">📥 輸入代碼還原</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input type="text" id="pfVaultCode" placeholder="輸入 6 位數代碼" maxlength="6" inputmode="numeric" pattern="[0-9]*"
+                style="width:130px;padding:6px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:16px;letter-spacing:4px;text-align:center;font-weight:700;">
+              <button type="button" class="pf-btn" id="btnVaultLoad" style="background:linear-gradient(135deg,#0ea5e9,#6366f1);color:#fff;border:none;"
+                onclick="GlobalPortfolio.vaultLoad()">📥 還原設定</button>
+            </div>
+            <div id="pfVaultLoadResult" style="margin-top:8px;display:none;"></div>
+          </div>
+        </div>
       </div>
       <div class="pf-modal-footer">
         <button type="button" class="pf-btn" onclick="GlobalPortfolio.closeModal()">取消</button>
@@ -1457,6 +1489,106 @@ window.GlobalPortfolio = (() => {
     reader.readAsText(file);
   }
 
+  // ── 伺服器暫存金庫 (6位數代碼) ───────────────────────────────────
+  async function vaultSave() {
+    const btn = document.getElementById('btnVaultSave');
+    const resultEl = document.getElementById('pfVaultSaveResult');
+    const label = document.getElementById('pfVaultLabel')?.value?.trim() || '';
+
+    if (btn) { btn.disabled = true; btn.textContent = '上傳中...'; }
+    if (resultEl) { resultEl.style.display = 'none'; resultEl.innerHTML = ''; }
+
+    try {
+      const payload = {
+        __app: 'leverage_etf_portfolio',
+        __savedAt: new Date().toISOString(),
+        data: load(),
+      };
+
+      const res = await fetch('/api/vault/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload, label }),
+      });
+      const json = await res.json();
+
+      if (!res.ok || !json.code) throw new Error(json.error || '上傳失敗');
+
+      const expiresAt = new Date(json.expiresAt);
+      const expiresStr = expiresAt.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+      if (resultEl) {
+        resultEl.style.display = 'block';
+        resultEl.innerHTML = `
+          <div style="background:#0f2a1a;border:1px solid #22c55e;border-radius:10px;padding:12px 14px;">
+            <div style="font-size:11px;color:#86efac;margin-bottom:6px;">✅ 上傳成功！請記住以下代碼：</div>
+            <div style="font-size:36px;font-weight:900;letter-spacing:8px;color:#4ade80;text-align:center;
+                        font-family:monospace;background:#052e16;border-radius:8px;padding:10px 0;margin:6px 0;">${escapeHtml(json.code)}</div>
+            <div style="font-size:11px;color:#6ee7b7;text-align:center;">有效至：${expiresStr}（24小時）</div>
+            ${label ? `<div style="font-size:11px;color:#86efac;text-align:center;margin-top:4px;">備註：${escapeHtml(label)}</div>` : ''}
+            <button type="button" onclick="navigator.clipboard?.writeText('${escapeHtml(json.code)}').then(()=>window.showToast&&window.showToast('代碼已複製','success'))"
+              style="display:block;width:100%;margin-top:8px;padding:6px;background:#166534;border:none;border-radius:8px;color:#bbf7d0;font-size:12px;cursor:pointer;">
+              📋 複製代碼
+            </button>
+          </div>`;
+      }
+    } catch (e) {
+      if (resultEl) {
+        resultEl.style.display = 'block';
+        resultEl.innerHTML = `<div style="color:#f87171;font-size:12px;">❌ 上傳失敗：${escapeHtml(e.message)}</div>`;
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '☁️ 上傳取碼'; }
+    }
+  }
+
+  async function vaultLoad() {
+    const btn = document.getElementById('btnVaultLoad');
+    const codeEl = document.getElementById('pfVaultCode');
+    const resultEl = document.getElementById('pfVaultLoadResult');
+    const code = (codeEl?.value || '').replace(/\D/g, '').trim();
+
+    if (!/^\d{6}$/.test(code)) {
+      if (resultEl) {
+        resultEl.style.display = 'block';
+        resultEl.innerHTML = `<div style="color:#fbbf24;font-size:12px;">⚠️ 請輸入正確的 6 位數字代碼</div>`;
+      }
+      return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = '還原中...'; }
+    if (resultEl) { resultEl.style.display = 'none'; resultEl.innerHTML = ''; }
+
+    try {
+      const res = await fetch(`/api/vault/load/${encodeURIComponent(code)}`);
+      const json = await res.json();
+
+      if (!res.ok || !json.payload) throw new Error(json.error || '還原失敗');
+
+      const rawPayload = json.payload;
+      const imported = rawPayload.__app === 'leverage_etf_portfolio' ? rawPayload.data : rawPayload;
+      if (!imported || !Array.isArray(imported.otherAssets)) throw new Error('暫存資料格式不相容');
+
+      const merged = Object.assign(defaultData(), imported);
+      save(merged);
+      closeModal();
+      render();
+      refreshQuotes(true);
+
+      const savedAt = rawPayload.__savedAt ? new Date(rawPayload.__savedAt).toLocaleString('zh-TW') : '未知時間';
+      if (typeof window.showToast === 'function') {
+        window.showToast(`✅ 代碼 ${code} 還原成功！（備份時間：${savedAt}）`, 'success');
+      }
+    } catch (e) {
+      if (resultEl) {
+        resultEl.style.display = 'block';
+        resultEl.innerHTML = `<div style="color:#f87171;font-size:12px;">❌ 還原失敗：${escapeHtml(e.message)}</div>`;
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '📥 還原設定'; }
+    }
+  }
+
   return {
     init: () => {
       localizeStoredTwAssets();
@@ -1478,6 +1610,8 @@ window.GlobalPortfolio = (() => {
     closeModal,
     exportJSON,
     importJSON,
+    vaultSave,
+    vaultLoad,
     detectSymbolMeta,
   };
 })();

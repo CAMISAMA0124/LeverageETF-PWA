@@ -1,5 +1,5 @@
 // Service Worker — 正二調節系統 V4.0
-const CACHE_NAME = 'leverage-etf-v7';
+const CACHE_NAME = 'leverage-etf-v8';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

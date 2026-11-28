@@ -122,6 +122,17 @@ function zscoreColor(z) {
   return 'var(--muted)';
 }
 
+/** Plain-language Z-score label */
+function zscoreLabel(z) {
+  if (z >= 2.0) return '極度偏貴';
+  if (z >= 1.5) return '明顯偏高';
+  if (z >= 0.5) return '略高年線';
+  if (z <= -2.0) return '極度超跌';
+  if (z <= -1.5) return '明顯超跌';
+  if (z <= -0.5) return '低於年線';
+  return '貼近年線';
+}
+
 /** Drawdown color: green→yellow→orange→red */
 function drawdownColor(dd) {
   const v = Math.abs(dd);
@@ -944,7 +955,9 @@ function renderMarketResult(market) {
   const w2xEl    = document.getElementById(`${prefix}W2xDisplay`);
   const curLEl   = document.getElementById(`${prefix}CurL`);
   const curW2xEl = document.getElementById(`${prefix}CurW2xDisplay`);
-  const fillEl   = document.getElementById(`${prefix}GaugeFill`);
+  const fillEl        = document.getElementById(`${prefix}GaugeFill`);
+  const curMarkerEl   = document.getElementById(`${prefix}GaugeCurrentMarker`);
+  const gaugeHintEl   = document.getElementById(`${prefix}GaugeHint`);
   const w2x = result.w2x ?? 0;
 
   if (lstarEl) {
@@ -967,6 +980,21 @@ function renderMarketResult(market) {
     fillEl.style.width = pct + '%';
     fillEl.style.background = gaugeColor(w2x);
     fillEl.closest('[role="progressbar"]').setAttribute('aria-valuenow', w2x.toFixed(1));
+  }
+
+  if (curMarkerEl) {
+    const curPct = clamp((currentW2x / 85) * 100, 0, 100);
+    curMarkerEl.style.left = curPct + '%';
+    curMarkerEl.title = `你目前實際持有正二 ${currentW2x.toFixed(1)}%（目標 ${w2x.toFixed(1)}%）`;
+  }
+
+  if (gaugeHintEl) {
+    const target1x = Math.max(0, 100 - w2x);
+    if (w2x <= 0.05) {
+      gaugeHintEl.textContent = '建議 0% 正二（全抱原型避險）';
+    } else {
+      gaugeHintEl.textContent = `建議配置：正二 ${w2x.toFixed(0)}% / 原型 ${target1x.toFixed(0)}%`;
+    }
   }
 
   // ── Signal Row ────────────────────────────────────────────────
@@ -1239,16 +1267,22 @@ function renderMarketResult(market) {
   const z = result.zScore ?? 0;
   const zEl    = document.getElementById(`${prefix}Zscore`);
   const zFill  = document.getElementById(`${prefix}ZscoreFill`);
+  const zTag   = document.getElementById(`${prefix}ZscoreTag`);
+  const zCol   = zscoreColor(z);
   if (zEl) {
     zEl.textContent = (z >= 0 ? '+' : '') + z.toFixed(1);
-    zEl.style.color = zscoreColor(z);
+    zEl.style.color = zCol;
   }
   if (zFill) {
     // Map z from [-3, +3] to [0%, 50%] width from center
     const halfPct = clamp((Math.abs(z) / 3) * 50, 0, 50);
     zFill.style.width = halfPct + '%';
     zFill.style.left  = z >= 0 ? '50%' : `${50 - halfPct}%`;
-    zFill.style.background = zscoreColor(z);
+    zFill.style.background = zCol;
+  }
+  if (zTag) {
+    zTag.textContent = zscoreLabel(z);
+    zTag.style.color = zCol;
   }
 }
 

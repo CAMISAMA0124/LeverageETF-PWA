@@ -158,13 +158,23 @@
                 <div class="lstar-sub" id="twCurW2xDisplay">現持正二 0.0%</div>
               </div>
             </div>
-            <div class="gauge-track" role="progressbar" aria-valuemin="0" aria-valuemax="85" aria-valuenow="0">
-              <div class="gauge-fill" id="twGaugeFill" style="width:0%"></div>
+            <div class="gauge-track" role="progressbar" aria-valuemin="0" aria-valuemax="85" aria-valuenow="0" title="彩色進度條＝系統建議正二比例；黃色標線＝你目前實際正二持股比例">
+              <div class="gauge-fill-wrap">
+                <div class="gauge-fill" id="twGaugeFill" style="width:0%"></div>
+              </div>
+              <div class="gauge-current-marker" id="twGaugeCurrentMarker" style="left:0%" title="你目前實際正二持股比例"></div>
             </div>
             <div class="gauge-labels">
-              <span>0%</span>
+              <span>0% 全抱原型</span>
               <span>42.5%</span>
-              <span>85%</span>
+              <span>85% 正二上限</span>
+            </div>
+            <div class="gauge-legend">
+              <span class="gauge-legend-items">
+                <span class="legend-item"><i class="legend-dot-target"></i>彩色＝建議目標</span>
+                <span class="legend-item"><i class="legend-dot-current"></i>黃線＝目前持有</span>
+              </span>
+              <span class="gauge-plain-hint" id="twGaugeHint">計算中…</span>
             </div>
           </div>
 
@@ -276,13 +286,21 @@
           </div>
 
           <!-- Z-Score -->
-          <div class="zscore-row">
-            <span class="zscore-label">位階值</span>
-            <div class="zscore-bar-track" title="相對估值位階值">
-              <div class="zscore-midline"></div>
-              <div class="zscore-bar-fill" id="twZscoreFill" style="width:0%; background:var(--muted); left:50%;"></div>
+          <div class="zscore-wrap">
+            <div class="zscore-row">
+              <span class="zscore-label" title="年線位階 (Z分數)：目前股價相對 200 日年線的高低位置">年線位階 (Z)</span>
+              <div class="zscore-bar-track" title="相對 200 日年線位階：左邊＝低於年線（偏低／超跌），中間＝剛好在年線，右邊＝高於年線（偏強／過熱）">
+                <div class="zscore-midline"></div>
+                <div class="zscore-bar-fill" id="twZscoreFill" style="width:0%; background:var(--muted); left:50%;"></div>
+              </div>
+              <span class="zscore-value" id="twZscore" style="color:var(--muted)">0.0</span>
+              <span class="zscore-tag" id="twZscoreTag">--</span>
             </div>
-            <span class="zscore-value" id="twZscore" style="color:var(--muted)">0.0</span>
+            <div class="zscore-sub-labels">
+              <span>← 低於年線 (偏低)</span>
+              <span>年線 0.0</span>
+              <span>高於年線 (偏貴) →</span>
+            </div>
           </div>
         </article>
 
@@ -372,13 +390,23 @@
                 <div class="lstar-sub" id="usCurW2xDisplay">現持正二 0.0%</div>
               </div>
             </div>
-            <div class="gauge-track" role="progressbar" aria-valuemin="0" aria-valuemax="85" aria-valuenow="0">
-              <div class="gauge-fill" id="usGaugeFill" style="width:0%"></div>
+            <div class="gauge-track" role="progressbar" aria-valuemin="0" aria-valuemax="85" aria-valuenow="0" title="彩色進度條＝系統建議正二比例；黃色標線＝你目前實際正二持股比例">
+              <div class="gauge-fill-wrap">
+                <div class="gauge-fill" id="usGaugeFill" style="width:0%"></div>
+              </div>
+              <div class="gauge-current-marker" id="usGaugeCurrentMarker" style="left:0%" title="你目前實際正二持股比例"></div>
             </div>
             <div class="gauge-labels">
-              <span>0%</span>
+              <span>0% 全抱原型</span>
               <span>42.5%</span>
-              <span>85%</span>
+              <span>85% 正二上限</span>
+            </div>
+            <div class="gauge-legend">
+              <span class="gauge-legend-items">
+                <span class="legend-item"><i class="legend-dot-target"></i>彩色＝建議目標</span>
+                <span class="legend-item"><i class="legend-dot-current"></i>黃線＝目前持有</span>
+              </span>
+              <span class="gauge-plain-hint" id="usGaugeHint">計算中…</span>
             </div>
           </div>
 
@@ -490,13 +518,21 @@
           </div>
 
           <!-- Z-Score -->
-          <div class="zscore-row">
-            <span class="zscore-label">Z分數</span>
-            <div class="zscore-bar-track" title="相對估值Z分數">
-              <div class="zscore-midline"></div>
-              <div class="zscore-bar-fill" id="usZscoreFill" style="width:0%; background:var(--muted); left:50%;"></div>
+          <div class="zscore-wrap">
+            <div class="zscore-row">
+              <span class="zscore-label" title="年線位階 (Z分數)：目前股價相對 200 日年線的高低位置">年線位階 (Z)</span>
+              <div class="zscore-bar-track" title="相對 200 日年線位階：左邊＝低於年線（偏低／超跌），中間＝剛好在年線，右邊＝高於年線（偏強／過熱）">
+                <div class="zscore-midline"></div>
+                <div class="zscore-bar-fill" id="usZscoreFill" style="width:0%; background:var(--muted); left:50%;"></div>
+              </div>
+              <span class="zscore-value" id="usZscore" style="color:var(--muted)">0.0</span>
+              <span class="zscore-tag" id="usZscoreTag">--</span>
             </div>
-            <span class="zscore-value" id="usZscore" style="color:var(--muted)">0.0</span>
+            <div class="zscore-sub-labels">
+              <span>← 低於年線 (偏低)</span>
+              <span>年線 0.0</span>
+              <span>高於年線 (偏貴) →</span>
+            </div>
           </div>
         </article>
 
@@ -885,6 +921,7 @@
             <li><span class="help-pill-tag">L* = 1.85</span>：<strong>極致重擊 / 低息順風</strong>。極端恐慌落底或超低息環境（15% 原型 + 85% 正二）。</li>
           </ul>
           <p style="margin-top:6px;"><strong>W₂ₓ 目標權重公式</strong>：<code>W₂ₓ* = (L* - 1.00) × 100%</code>（範圍 0% ~ 85%）。永遠保留至少 15% 原型作為極端黑天鵝安全墊！</p>
+          <p style="margin-top:6px;"><strong>怎麼看進度條？</strong>彩色實條＝<strong>系統建議該抱幾%正二</strong>（如果是 0% 就是整條空的、全抱原型避險）；垂直黃線＝<strong>你目前實際持有幾%正二</strong>，一眼就能看出要加碼還是減碼！</p>
         </div>
       </div>
 
@@ -948,6 +985,20 @@
             <li><strong>避險減碼（正二 → 原型）</strong>：當 <code>ΔW ≤ -5%</code> 立即觸發！風控第一，保命優先，快跑避開主跌段。</li>
             <li><strong>抄底加碼（原型 → 正二）</strong>：當 <code>ΔW ≥ +10%</code> 且恐慌收斂確認時才觸發！防止頻繁換股磨損手續費與價差。</li>
             <li><strong>智能靜音區間</strong>：在 <code>-5% < ΔW < +10%</code> 之間，系統完全靜音，維持現狀零交易成本！</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Card 6: Z-Score -->
+      <div class="help-card" id="help-zscore">
+        <div class="help-card-title">📏 6. 年線位階 (Z分數) 是什麼？怎麼用白話看？</div>
+        <div class="help-card-desc">
+          <p>一句話講完：<strong>就是看現在原型 ETF（0050 / QQQM）的股價，比「200 日年線（過去一年平均價）」貴多少或便宜多少！</strong></p>
+          <ul>
+            <li><strong>中間線（0.0）</strong>：股價剛好貼在年線上，不貴也不便宜。</li>
+            <li><strong>負數（往左長，例如 -0.7、-1.8）</strong>：股價<strong>低於年線</strong>，數字越負代表跌越深、相對便宜（<code>≤ -2.0</code> 代表極度超跌，常配合狙擊買點）。</li>
+            <li><strong>正數（往右長，例如 +0.8、+2.0）</strong>：股價<strong>高於年線</strong>，數字越大代表漲越多、相對偏貴或過熱。</li>
+            <li><strong>跨市場比對</strong>：當美股跌到很便宜（<code>Z &lt; -2.0</code>）而台股還在相對高檔（<code>Z &gt; +0.5</code>）時，系統會提醒把新增資金優先拿去撿便宜的美股！</li>
           </ul>
         </div>
       </div>

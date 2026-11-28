@@ -1,0 +1,1088 @@
+﻿<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0e1a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="正二系統">
+  <meta name="description" content="機構級四維動態槓桿配置系統 V4.0">
+  <title>正二調節系統 V4.0</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+</head>
+<body>
+
+  <!-- ═══════════════════════════════════════════════════════
+       APP WRAPPER
+  ═══════════════════════════════════════════════════════ -->
+  <div class="app-wrapper">
+
+    <!-- ── Header ─────────────────────────────────────────── -->
+    <header class="app-header" role="banner">
+      <div class="header-brand">
+        <div class="brand-icon" aria-hidden="true">📊</div>
+        <div class="brand-text">
+          <h1>正二調節系統</h1>
+          <div class="version-badge">機構級四維動態槓桿配置系統 V4.0</div>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <span class="last-updated-label">最後更新</span>
+        <span class="last-updated-time" id="lastUpdatedTime">--:--:--</span>
+      </div>
+
+      <div class="header-actions">
+        <button class="btn-help-top" id="btnHeaderHelp" aria-label="指標與演算法說明" title="點擊查看各指標與槓桿數值白話意義">
+          <span>📖</span>
+          <span class="btn-help-text">指標說明</span>
+        </button>
+        <button class="btn-refresh" id="btnRefresh" aria-label="手動重新整理" title="手動重新整理">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ── Status Bar ──────────────────────────────────────── -->
+    <div class="status-bar" role="status" aria-live="polite">
+      <div class="status-indicator">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">初始化中…</span>
+      </div>
+      <div class="error-badge" id="errorBadge" aria-hidden="true">
+        <span>⚠</span>
+        <span>資料更新失敗</span>
+      </div>
+      <div class="countdown-text" id="countdownText"></div>
+    </div>
+
+    <!-- ── Main Content: Market Cards ──────────────────────── -->
+    <main class="main-content" id="dashboardView" role="main">
+      <div class="market-grid">
+
+        <!-- ══ Taiwan Card ══ -->
+        <article class="market-card" id="cardTW" aria-label="台股系統">
+          <div class="card-header">
+            <div class="card-market-id">
+              <span class="flag" aria-hidden="true">🇹🇼</span>
+              <div>
+                <div class="market-name">台股系統</div>
+                <div class="market-tickers">0050 / 00631L / 00685L</div>
+              </div>
+            </div>
+            <span class="market-status-badge" id="twMarketStatus">--</span>
+          </div>
+
+          <!-- Price Row (3-column) -->
+          <div class="price-row price-row-3">
+            <div class="price-cell" id="tw-price-0050">
+              <div class="price-ticker">0050 元大台灣50</div>
+              <div class="price-value skeleton" id="tw-val-0050">------</div>
+              <div class="price-change skeleton" id="tw-chg-0050">----</div>
+            </div>
+            <div class="price-cell" id="tw-price-00631L">
+              <div class="price-ticker">00631L 元大正二</div>
+              <div class="price-value skeleton" id="tw-val-00631L">------</div>
+              <div class="price-change skeleton" id="tw-chg-00631L">----</div>
+            </div>
+            <div class="price-cell" id="tw-price-00685L">
+              <div class="price-ticker">00685L 群益正二</div>
+              <div class="price-value skeleton" id="tw-val-00685L">------</div>
+              <div class="price-change skeleton" id="tw-chg-00685L">----</div>
+            </div>
+          </div>
+
+          <!-- 200MA Moving Average Benchmark -->
+          <div class="ma-benchmark-row">
+            <span class="ma-pill" id="twMaPill">200日年線: --</span>
+            <span class="ma-pill" id="twKamaPill">200日自適線: --</span>
+          </div>
+
+          <!-- VIX Quick Bar (TW) -->
+          <div class="vix-bar" id="twVixBar">
+            <span class="vix-label">恐慌指標</span>
+            <span class="vix-chip" id="twVixChip">恐慌指數: --</span>
+            <span class="vix-chip" id="twVratioChip">波動比值: --</span>
+            <span class="vix-status-dot" id="twVixDot" title="恐慌狀態"></span>
+            <span class="vix-status-text" id="twVixStatus">--</span>
+          </div>
+
+          <!-- Cash Allocation Bar (TW) -->
+          <div class="cash-bar" id="twCashBar">
+            <span class="cash-icon">💵</span>
+            <span class="cash-label">防禦現金</span>
+            <span class="cash-chip" id="twCashTargetChip">建議: --%</span>
+            <span class="cash-actual" id="twCashActualChip">實盤: 0.0%</span>
+            <span class="cash-rec-tag" id="twCashRecTag">💡 推薦: 貨幣市場基金 (~1.5%)</span>
+            <span class="cash-status-text" id="twCashStatusText">--</span>
+          </div>
+
+          <!-- Early Peak Warning Bar (TW) -->
+          <div class="peak-warn-bar" id="twPeakWarnBar" style="display:none;" role="alert">
+            <span class="peak-warn-icon" id="twPeakWarnIcon">⚡</span>
+            <span class="peak-warn-level" id="twPeakWarnLevel">高點警戒</span>
+            <span class="peak-warn-chip" id="twPeakWarnScoreChip">20日高 0.0%</span>
+            <span class="peak-warn-detail" id="twPeakWarnDetail">--</span>
+          </div>
+
+          <!-- Quadrant -->
+          <div class="quadrant-row">
+            <span class="quadrant-icon" id="twQuadrantIcon">🎯</span>
+            <span class="quadrant-label skeleton" id="twQuadrantLabel">象限判斷中…</span>
+          </div>
+
+          <!-- Gauge Section -->
+          <div class="gauge-section">
+            <div class="gauge-title">
+              <span>槓桿儀表盤（目標 對比 現持）</span>
+              <button class="btn-info-icon" onclick="openHelp('lstar')" title="點擊查看目標槓桿與正二佔比意義">ⓘ</button>
+            </div>
+            <div class="lstar-compare-grid">
+              <div class="lstar-col target-col">
+                <span class="lstar-badge target-badge">系統建議目標</span>
+                <div class="lstar-value skeleton" id="twLstar">--.-</div>
+                <div class="lstar-sub skeleton" id="twW2xDisplay">目標正二 --%</div>
+              </div>
+              <div class="lstar-vs-divider">對比</div>
+              <div class="lstar-col current-col">
+                <span class="lstar-badge current-badge">你目前實際持股</span>
+                <div class="lstar-value" id="twCurL">1.00</div>
+                <div class="lstar-sub" id="twCurW2xDisplay">現持正二 0.0%</div>
+              </div>
+            </div>
+            <div class="gauge-track" role="progressbar" aria-valuemin="0" aria-valuemax="85" aria-valuenow="0">
+              <div class="gauge-fill" id="twGaugeFill" style="width:0%"></div>
+            </div>
+            <div class="gauge-labels">
+              <span>0%</span>
+              <span>42.5%</span>
+              <span>85%</span>
+            </div>
+          </div>
+
+          <!-- Signal Block -->
+          <div class="signal-row hold" id="twSignalRow" role="alert" aria-live="polite">
+            <div class="signal-main">
+              <span class="signal-badge hold" id="twSignalBadge">
+                <span id="twSignalEmoji">⏳</span>
+                <span id="twSignalText">計算中</span>
+              </span>
+              <span style="font-size:11px; color:var(--muted)" id="twSignalMeta"></span>
+            </div>
+            <div class="signal-line">
+              <span class="signal-key">目標：</span>
+              <span class="signal-val" id="twTargetLine">--</span>
+            </div>
+            <div class="signal-line">
+              <span class="signal-key">現持：</span>
+              <span class="signal-val" id="twCurrentLine">--</span>
+            </div>
+            <div class="signal-line">
+              <span class="signal-key">偏離：</span>
+              <span class="deviation-val" id="twDeviationVal">--</span>
+              <span class="deviation-trigger muted" id="twDeviationTrigger">--</span>
+            </div>
+          </div>
+
+          <!-- Trade Recommendation Action Box -->
+          <div class="trade-rec-box action-hold" id="twTradeRecBox">
+            <div class="trade-rec-header">
+              <div class="trade-rec-title-wrap">
+                <span id="twTradeRecIcon">🎯</span>
+                <span>具體換股交易推薦</span>
+              </div>
+              <span class="trade-rec-badge badge-hold" id="twTradeRecBadge">維持現狀</span>
+            </div>
+            <div class="trade-rec-headline text-hold" id="twTradeRecHeadline">維持現狀，零交易磨損</div>
+            <div class="trade-rec-details" id="twTradeRecDetails">
+              目前正二持倉處於無交易靜音區間，維持現有部位無需換股。
+            </div>
+            <div class="trade-rec-footer">
+              <button class="btn-log-trade" id="btnLogTradeTW" onclick="AuditSystem.logDecision('TW')">✍️ 記錄此操作點 (納入平行世界覆盤)</button>
+            </div>
+          </div>
+
+          <!-- Module Detail -->
+          <div class="module-section">
+            <button class="module-toggle" aria-expanded="false" aria-controls="twModuleDetail" id="twModuleToggle">
+              <span>📊</span>
+              <span>模組明細</span>
+              <span class="toggle-arrow">▶</span>
+            </button>
+            <div class="module-detail-collapse" id="twModuleDetail" role="region">
+              <div class="module-grid">
+                <div class="module-item">
+                  <span class="module-key">▸ 趨勢乘數</span>
+                  <span class="module-val" id="twModTrend">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 波動縮放</span>
+                  <span class="module-val" id="twModVol">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 利率乘數</span>
+                  <span class="module-val" id="twModRate">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 回檔幅度</span>
+                  <span class="module-val" id="twModDrawdown">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 波動比值</span>
+                  <span class="module-val" id="twModVratio">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 狙擊狀態</span>
+                  <span class="module-val" id="twModSniper">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 200日自適線</span>
+                  <span class="module-val" id="twModKama">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 200日年線</span>
+                  <span class="module-val" id="twModSma">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 20日高回落</span>
+                  <span class="module-val" id="twModPullback">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 高點雷達</span>
+                  <span class="module-val" id="twModPeakRadar">--</span>
+                </div>
+              </div>
+
+              <!-- Drawdown bar -->
+              <div style="margin-top: 8px;">
+                <div class="form-hint" style="margin-bottom:4px;">回檔保護計量</div>
+                <div class="drawdown-row">
+                  <span style="font-size:10px; color:var(--muted); font-family:var(--font-mono)" id="twDrawdownPct">-0.0%</span>
+                  <div class="drawdown-track">
+                    <div class="drawdown-fill" id="twDrawdownFill" style="width:0%; background:var(--success)"></div>
+                  </div>
+                  <span style="font-size:10px; color:var(--muted)">-28%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Z-Score -->
+          <div class="zscore-row">
+            <span class="zscore-label">位階值</span>
+            <div class="zscore-bar-track" title="相對估值位階值">
+              <div class="zscore-midline"></div>
+              <div class="zscore-bar-fill" id="twZscoreFill" style="width:0%; background:var(--muted); left:50%;"></div>
+            </div>
+            <span class="zscore-value" id="twZscore" style="color:var(--muted)">0.0</span>
+          </div>
+        </article>
+
+        <!-- ══ US Card ══ -->
+        <article class="market-card" id="cardUS" aria-label="美股系統">
+          <div class="card-header">
+            <div class="card-market-id">
+              <span class="flag" aria-hidden="true">🇺🇸</span>
+              <div>
+                <div class="market-name">美股系統</div>
+                <div class="market-tickers">QQQM / QLD</div>
+              </div>
+            </div>
+            <span class="market-status-badge" id="usMarketStatus">--</span>
+          </div>
+
+          <!-- Price Row -->
+          <div class="price-row">
+            <div class="price-cell" id="us-price-QQQM">
+              <div class="price-ticker">QQQM 原型</div>
+              <div class="price-value skeleton" id="us-val-QQQM">------</div>
+              <div class="price-change skeleton" id="us-chg-QQQM">----</div>
+            </div>
+            <div class="price-cell" id="us-price-QLD">
+              <div class="price-ticker">QLD 正二</div>
+              <div class="price-value skeleton" id="us-val-QLD">------</div>
+              <div class="price-change skeleton" id="us-chg-QLD">----</div>
+            </div>
+          </div>
+
+          <!-- 200MA Moving Average Benchmark -->
+          <div class="ma-benchmark-row">
+            <span class="ma-pill" id="usMaPill">年線 200MA: --</span>
+            <span class="ma-pill" id="usKamaPill">KAMA 200: --</span>
+          </div>
+
+          <!-- VIX Quick Bar (US) -->
+          <div class="vix-bar" id="usVixBar">
+            <span class="vix-label">恐慌指標</span>
+            <span class="vix-chip" id="usVixChip">VIX: --</span>
+            <span class="vix-chip" id="usVix3mChip">VIX3M: --</span>
+            <span class="vix-chip vix-ratio-chip" id="usVixRatioChip">比值: --</span>
+            <span class="vix-status-dot" id="usVixDot" title="恐慌狀態"></span>
+            <span class="vix-status-text" id="usVixStatus">--</span>
+          </div>
+
+          <!-- Cash Allocation Bar (US) -->
+          <div class="cash-bar" id="usCashBar">
+            <span class="cash-icon">💵</span>
+            <span class="cash-label">防禦現金</span>
+            <span class="cash-chip" id="usCashTargetChip">建議: --%</span>
+            <span class="cash-actual" id="usCashActualChip">實盤: 0.0%</span>
+            <span class="cash-rec-tag" id="usCashRecTag">💡 推薦: SGOV 0-3M美債 (~4.8%)</span>
+            <span class="cash-status-text" id="usCashStatusText">--</span>
+          </div>
+
+          <!-- Early Peak Warning Bar (US) -->
+          <div class="peak-warn-bar" id="usPeakWarnBar" style="display:none;" role="alert">
+            <span class="peak-warn-icon" id="usPeakWarnIcon">⚡</span>
+            <span class="peak-warn-level" id="usPeakWarnLevel">高點警戒</span>
+            <span class="peak-warn-chip" id="usPeakWarnScoreChip">20日高 0.0%</span>
+            <span class="peak-warn-detail" id="usPeakWarnDetail">--</span>
+          </div>
+
+          <!-- Quadrant -->
+          <div class="quadrant-row">
+            <span class="quadrant-icon" id="usQuadrantIcon">🎯</span>
+            <span class="quadrant-label skeleton" id="usQuadrantLabel">象限判斷中…</span>
+          </div>
+
+          <!-- Gauge Section -->
+          <div class="gauge-section">
+            <div class="gauge-title">
+              <span>槓桿儀表盤（目標 對比 現持）</span>
+              <button class="btn-info-icon" onclick="openHelp('lstar')" title="點擊查看目標槓桿與正二佔比意義">ⓘ</button>
+            </div>
+            <div class="lstar-compare-grid">
+              <div class="lstar-col target-col">
+                <span class="lstar-badge target-badge">系統建議目標</span>
+                <div class="lstar-value skeleton" id="usLstar">--.-</div>
+                <div class="lstar-sub skeleton" id="usW2xDisplay">目標正二 --%</div>
+              </div>
+              <div class="lstar-vs-divider">VS</div>
+              <div class="lstar-col current-col">
+                <span class="lstar-badge current-badge">你目前實際持股</span>
+                <div class="lstar-value" id="usCurL">1.00</div>
+                <div class="lstar-sub" id="usCurW2xDisplay">現持正二 0.0%</div>
+              </div>
+            </div>
+            <div class="gauge-track" role="progressbar" aria-valuemin="0" aria-valuemax="85" aria-valuenow="0">
+              <div class="gauge-fill" id="usGaugeFill" style="width:0%"></div>
+            </div>
+            <div class="gauge-labels">
+              <span>0%</span>
+              <span>42.5%</span>
+              <span>85%</span>
+            </div>
+          </div>
+
+          <!-- Signal Block -->
+          <div class="signal-row hold" id="usSignalRow" role="alert" aria-live="polite">
+            <div class="signal-main">
+              <span class="signal-badge hold" id="usSignalBadge">
+                <span id="usSignalEmoji">⏳</span>
+                <span id="usSignalText">計算中</span>
+              </span>
+              <span style="font-size:11px; color:var(--muted)" id="usSignalMeta"></span>
+            </div>
+            <div class="signal-line">
+              <span class="signal-key">目標：</span>
+              <span class="signal-val" id="usTargetLine">--</span>
+            </div>
+            <div class="signal-line">
+              <span class="signal-key">現持：</span>
+              <span class="signal-val" id="usCurrentLine">--</span>
+            </div>
+            <div class="signal-line">
+              <span class="signal-key">偏離：</span>
+              <span class="deviation-val" id="usDeviationVal">--</span>
+              <span class="deviation-trigger muted" id="usDeviationTrigger">--</span>
+            </div>
+          </div>
+
+          <!-- Trade Recommendation Action Box -->
+          <div class="trade-rec-box action-hold" id="usTradeRecBox">
+            <div class="trade-rec-header">
+              <div class="trade-rec-title-wrap">
+                <span id="usTradeRecIcon">🎯</span>
+                <span>具體換股交易推薦</span>
+              </div>
+              <span class="trade-rec-badge badge-hold" id="usTradeRecBadge">HOLD</span>
+            </div>
+            <div class="trade-rec-headline text-hold" id="usTradeRecHeadline">維持現狀，零交易磨損</div>
+            <div class="trade-rec-details" id="usTradeRecDetails">
+              目前正二持倉處於無交易靜音區間，維持現有部位無需換股。
+            </div>
+            <div class="trade-rec-footer">
+              <button class="btn-log-trade" id="btnLogTradeUS" onclick="AuditSystem.logDecision('US')">✍️ 記錄此操作點 (納入平行世界覆盤)</button>
+            </div>
+          </div>
+
+          <!-- Module Detail -->
+          <div class="module-section">
+            <button class="module-toggle" aria-expanded="false" aria-controls="usModuleDetail" id="usModuleToggle">
+              <span>📊</span>
+              <span>模組明細</span>
+              <span class="toggle-arrow">▶</span>
+            </button>
+            <div class="module-detail-collapse" id="usModuleDetail" role="region">
+              <div class="module-grid">
+                <div class="module-item">
+                  <span class="module-key">▸ 趨勢乘數</span>
+                  <span class="module-val" id="usModTrend">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 波動縮放</span>
+                  <span class="module-val" id="usModVol">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 利率乘數</span>
+                  <span class="module-val" id="usModRate">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 回檔幅度</span>
+                  <span class="module-val" id="usModDrawdown">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ VIX/3M比</span>
+                  <span class="module-val" id="usModVix3m">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 狙擊狀態</span>
+                  <span class="module-val" id="usModSniper">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ KAMA 200</span>
+                  <span class="module-val" id="usModKama">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 200MA 年線</span>
+                  <span class="module-val" id="usModSma">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 20日高回落</span>
+                  <span class="module-val" id="usModPullback">--</span>
+                </div>
+                <div class="module-item">
+                  <span class="module-key">▸ 高點雷達</span>
+                  <span class="module-val" id="usModPeakRadar">--</span>
+                </div>
+              </div>
+
+              <!-- Drawdown bar -->
+              <div style="margin-top: 8px;">
+                <div class="form-hint" style="margin-bottom:4px;">回檔保護計量</div>
+                <div class="drawdown-row">
+                  <span style="font-size:10px; color:var(--muted); font-family:var(--font-mono)" id="usDrawdownPct">-0.0%</span>
+                  <div class="drawdown-track">
+                    <div class="drawdown-fill" id="usDrawdownFill" style="width:0%; background:var(--success)"></div>
+                  </div>
+                  <span style="font-size:10px; color:var(--muted)">-28%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Z-Score -->
+          <div class="zscore-row">
+            <span class="zscore-label">Z分數</span>
+            <div class="zscore-bar-track" title="相對估值Z分數">
+              <div class="zscore-midline"></div>
+              <div class="zscore-bar-fill" id="usZscoreFill" style="width:0%; background:var(--muted); left:50%;"></div>
+            </div>
+            <span class="zscore-value" id="usZscore" style="color:var(--muted)">0.0</span>
+          </div>
+        </article>
+
+      </div><!-- /market-grid -->
+
+      <!-- ── Cross-Market Panel ───────────────────────────── -->
+      <div class="cross-market-panel hidden" id="crossMarketPanel" role="alert" aria-live="polite">
+        <div class="cross-panel-header">
+          <span class="panel-icon">🌐</span>
+          <h3>跨市場資金調度建議</h3>
+          <span class="cross-panel-badge">系統建議</span>
+        </div>
+        <div class="cross-panel-body" id="crossMarketBody">
+          <!-- Dynamic content inserted by app.js -->
+        </div>
+      </div>
+
+    </main><!-- /main-content -->
+
+    <!-- ── Full Portfolio & Performance View (Tab 2) ───────── -->
+    <section class="main-content hidden" id="portfolioView" aria-label="全資產與整體績效總覽">
+      <div id="portfolioContainer"></div>
+    </section>
+
+    <!-- ── Bottom Nav ──────────────────────────────────────── -->
+    <nav class="bottom-nav" role="navigation" aria-label="主選單">
+      <button class="nav-item active" id="navDashboard" aria-current="page" aria-label="儀表板">
+        <span class="nav-icon" aria-hidden="true">📈</span>
+        <span class="nav-label">儀表板</span>
+      </button>
+      <button class="nav-item" id="navPortfolio" aria-label="全資產績效">
+        <span class="nav-icon" aria-hidden="true">💼</span>
+        <span class="nav-label">全資產績效</span>
+      </button>
+      <button class="nav-item" id="navAudit" aria-label="覆盤檢討">
+        <span class="nav-icon" aria-hidden="true">📋</span>
+        <span class="nav-label">覆盤檢討</span>
+      </button>
+      <button class="nav-item" id="navHelp" aria-label="指標說明">
+        <span class="nav-icon" aria-hidden="true">📖</span>
+        <span class="nav-label">指標說明</span>
+      </button>
+      <button class="nav-item" id="navSettings" aria-label="設定">
+        <span class="nav-icon" aria-hidden="true">⚙️</span>
+        <span class="nav-label">設定</span>
+      </button>
+    </nav>
+
+  </div><!-- /app-wrapper -->
+
+  <!-- ══════════════════════════════════════════════════════
+       SETTINGS MODAL (SLIDING PANEL)
+  ══════════════════════════════════════════════════════ -->
+  <div class="settings-overlay" id="settingsOverlay" role="dialog" aria-modal="true"
+       aria-labelledby="settingsTitle" aria-hidden="true">
+  </div>
+
+  <div class="settings-panel" id="settingsPanel">
+    <div class="settings-drag-handle" aria-hidden="true"></div>
+
+    <div class="settings-header">
+      <h2 id="settingsTitle">⚙️ 投資組合設定</h2>
+      <button class="btn-close-settings" id="btnCloseSettings" aria-label="關閉設定">✕</button>
+    </div>
+
+    <div class="settings-body">
+
+      <!-- TW Holdings -->
+      <section>
+        <div class="settings-section-title">🇹🇼 台股現有持股與均價</div>
+
+        <!-- Overview -->
+        <div class="portfolio-overview-box" id="twPortOverview">
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">股票投資總市值</span>
+            <span id="twTotalMktVal" style="font-family:var(--font-mono)">0 元</span>
+          </div>
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">專屬保留現金部位</span>
+            <span id="twTotalCashVal" style="font-family:var(--font-mono); color:#60a5fa">0 元</span>
+          </div>
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">投資總資產 (股票+現金)</span>
+            <span id="twTotalAssets" style="font-family:var(--font-mono); font-weight:700">0 元</span>
+          </div>
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">未實現總損益</span>
+            <span id="twTotalProfit" class="profit-zero">0 元 (0.0%)</span>
+          </div>
+          <div class="port-stat-row">
+            <span>目前實盤現金佔比</span>
+            <span id="twActualCashPct" style="color:#60a5fa; font-family:var(--font-mono)">0.0%</span>
+          </div>
+          <div class="port-stat-row">
+            <span>換算股票內部正二佔比</span>
+            <span id="twCalculatedW2x" style="color:var(--accent); font-family:var(--font-mono)">0.0%</span>
+          </div>
+        </div>
+
+        <!-- 0050 Holding -->
+        <div class="holding-card">
+          <div class="holding-card-header">
+            <span class="holding-ticker-name">0050 元大台灣50 (原型)</span>
+            <span class="holding-cur-price" id="holdTwCur0050">市價: --</span>
+          </div>
+          <div class="holding-input-grid">
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">持有股數 (股)</span>
+              <input type="number" class="input-mini" id="inputTwShares0050" min="0" step="1" placeholder="例如: 1000">
+            </div>
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">買進均價 (新台幣)</span>
+              <input type="number" class="input-mini" id="inputTwAvg0050" min="0" step="0.05" placeholder="例如: 88.0">
+            </div>
+          </div>
+          <div class="holding-summary-row" id="holdTwSummary0050">
+            <span style="color:var(--muted)">市值: 0 元</span>
+            <span class="profit-badge profit-zero">損益: 0 元 (0.0%)</span>
+          </div>
+        </div>
+
+        <!-- 00631L Holding -->
+        <div class="holding-card">
+          <div class="holding-card-header">
+            <span class="holding-ticker-name">00631L 元大台灣50正2</span>
+            <span class="holding-cur-price" id="holdTwCur00631L">市價: --</span>
+          </div>
+          <div class="holding-input-grid">
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">持有股數 (股)</span>
+              <input type="number" class="input-mini" id="inputTwShares00631L" min="0" step="1" placeholder="例如: 1000">
+            </div>
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">買進均價 (新台幣)</span>
+              <input type="number" class="input-mini" id="inputTwAvg00631L" min="0" step="0.05" placeholder="例如: 22.0">
+            </div>
+          </div>
+          <div class="holding-summary-row" id="holdTwSummary00631L">
+            <span style="color:var(--muted)">市值: 0 元</span>
+            <span class="profit-badge profit-zero">損益: 0 元 (0.0%)</span>
+          </div>
+        </div>
+
+        <!-- 00685L Holding (Capital 2X) -->
+        <div class="holding-card">
+          <div class="holding-card-header">
+            <span class="holding-ticker-name">00685L 群益臺灣加權正2</span>
+            <span class="holding-cur-price" id="holdTwCur00685L">市價: --</span>
+          </div>
+          <div class="holding-input-grid">
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">持有股數 (股)</span>
+              <input type="number" class="input-mini" id="inputTwShares00685L" min="0" step="1" placeholder="例如: 3000">
+            </div>
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">買進均價 (新台幣)</span>
+              <input type="number" class="input-mini" id="inputTwAvg00685L" min="0" step="0.01" placeholder="例如: 6.65">
+            </div>
+          </div>
+          <div class="holding-summary-row" id="holdTwSummary00685L">
+            <span style="color:var(--muted)">市值: 0 元</span>
+            <span class="profit-badge profit-zero">損益: 0 元 (0.0%)</span>
+          </div>
+        </div>
+
+        <!-- TW Cash Holding -->
+        <div class="holding-card holding-card-cash">
+          <div class="holding-card-header">
+            <span class="holding-ticker-name">💵 新台幣專屬投資現金 (活存/定存)</span>
+            <span class="holding-cur-price" id="holdTwCurCash">避險儲備</span>
+          </div>
+
+          <!-- Recommended Cash Vehicles Pills -->
+          <div class="cash-vehicle-select-wrap">
+            <span class="cash-vehicle-label">💡 推薦存放工具 (點擊選擇)：</span>
+            <div class="cash-vehicle-pills">
+              <button type="button" class="cash-pill-btn active" id="twCashPill_mmf" onclick="selectCashVehicle('tw', 'mmf')">🏛️ 貨幣市場基金 (~1.5%)</button>
+              <button type="button" class="cash-pill-btn" id="twCashPill_savings" onclick="selectCashVehicle('tw', 'savings')">📱 數位高利活存 (~2.0%)</button>
+              <button type="button" class="cash-pill-btn" id="twCashPill_cd" onclick="selectCashVehicle('tw', 'cd')">🏦 拆單定存 (~1.7%)</button>
+            </div>
+            <div class="cash-vehicle-hint" id="twCashVehicleHint">
+              🏛️ <strong>貨幣市場基金 (元大/群益)</strong>：大額無上限、免補充保費，當天+1日快速贖回入帳。
+            </div>
+          </div>
+
+          <div class="holding-input-grid" style="grid-template-columns: 1fr;">
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">保留現金金額 (新台幣)</span>
+              <input type="number" class="input-mini" id="inputTwCash" min="0" step="1000" placeholder="例如: 300000">
+            </div>
+          </div>
+          <div class="holding-summary-row" id="holdTwSummaryCash">
+            <span style="color:var(--muted)" id="holdTwCashMkt">金額: 0 元</span>
+            <span class="profit-badge profit-zero" id="holdTwCashBadge" style="color:#60a5fa">佔總資產: 0.0%</span>
+          </div>
+          <div class="cash-yield-preview" id="twCashYieldPreview" style="display:none;"></div>
+        </div>
+
+        <!-- Quick Slider Override -->
+        <div class="form-group" style="margin-top:12px;">
+          <label class="form-label" for="sliderTwW2x">
+            <span style="font-size:11px; color:var(--muted)">或直接滑動設定正二比重 (%)</span>
+            <span class="current-pct" id="labelTwW2x">0%</span>
+          </label>
+          <div class="slider-row">
+            <input type="range" id="sliderTwW2x" min="0" max="85" step="1" value="0">
+            <input type="number" class="number-input" id="inputTwW2x" min="0" max="85" step="1" value="0">
+          </div>
+        </div>
+      </section>
+
+      <!-- US Holdings -->
+      <section>
+        <div class="settings-section-title">🇺🇸 美股現有持股與均價</div>
+
+        <!-- Overview -->
+        <div class="portfolio-overview-box" id="usPortOverview">
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">股票投資總市值</span>
+            <span id="usTotalMktVal" style="font-family:var(--font-mono)">$ 0.00</span>
+          </div>
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">專屬保留現金部位</span>
+            <span id="usTotalCashVal" style="font-family:var(--font-mono); color:#60a5fa">$ 0.00</span>
+          </div>
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">投資總資產 (股票+現金)</span>
+            <span id="usTotalAssets" style="font-family:var(--font-mono); font-weight:700">$ 0.00</span>
+          </div>
+          <div class="port-stat-row">
+            <span style="color:var(--muted)">未實現總損益</span>
+            <span id="usTotalProfit" class="profit-zero">$ 0.00 (0.0%)</span>
+          </div>
+          <div class="port-stat-row">
+            <span>目前實盤現金佔比</span>
+            <span id="usActualCashPct" style="color:#60a5fa; font-family:var(--font-mono)">0.0%</span>
+          </div>
+          <div class="port-stat-row">
+            <span>換算股票內部正二佔比 (W_curr)</span>
+            <span id="usCalculatedW2x" style="color:var(--accent); font-family:var(--font-mono)">0.0%</span>
+          </div>
+        </div>
+
+        <!-- QQQM Holding -->
+        <div class="holding-card">
+          <div class="holding-card-header">
+            <span class="holding-ticker-name">QQQM 那斯達克100 (原型)</span>
+            <span class="holding-cur-price" id="holdUsCurQQQM">市價: --</span>
+          </div>
+          <div class="holding-input-grid">
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">持有股數 (股)</span>
+              <input type="number" class="input-mini" id="inputUsSharesQQQM" min="0" step="1" placeholder="例如: 10">
+            </div>
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">買進均價 (USD)</span>
+              <input type="number" class="input-mini" id="inputUsAvgQQQM" min="0" step="0.1" placeholder="例如: 270.0">
+            </div>
+          </div>
+          <div class="holding-summary-row" id="holdUsSummaryQQQM">
+            <span style="color:var(--muted)">市值: $ 0.00</span>
+            <span class="profit-badge profit-zero">損益: $ 0.00 (0.0%)</span>
+          </div>
+        </div>
+
+        <!-- QLD Holding -->
+        <div class="holding-card">
+          <div class="holding-card-header">
+            <span class="holding-ticker-name">QLD 那斯達克100正2</span>
+            <span class="holding-cur-price" id="holdUsCurQLD">市價: --</span>
+          </div>
+          <div class="holding-input-grid">
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">持有股數 (股)</span>
+              <input type="number" class="input-mini" id="inputUsSharesQLD" min="0" step="1" placeholder="例如: 20">
+            </div>
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">買進均價 (USD)</span>
+              <input type="number" class="input-mini" id="inputUsAvgQLD" min="0" step="0.1" placeholder="例如: 70.0">
+            </div>
+          </div>
+          <div class="holding-summary-row" id="holdUsSummaryQLD">
+            <span style="color:var(--muted)">市值: $ 0.00</span>
+            <span class="profit-badge profit-zero">損益: $ 0.00 (0.0%)</span>
+          </div>
+        </div>
+
+        <!-- US Cash Holding -->
+        <div class="holding-card holding-card-cash">
+          <div class="holding-card-header">
+            <span class="holding-ticker-name">💵 美元專屬投資現金 (活存/定存)</span>
+            <span class="holding-cur-price" id="holdUsCurCash">避險儲備</span>
+          </div>
+
+          <!-- Recommended Cash Vehicles Pills -->
+          <div class="cash-vehicle-select-wrap">
+            <span class="cash-vehicle-label">💡 華爾街法人推薦 (點擊選擇)：</span>
+            <div class="cash-vehicle-pills">
+              <button type="button" class="cash-pill-btn active" id="usCashPill_sgov" onclick="selectCashVehicle('us', 'sgov')">🏆 SGOV 0-3M美債 (~4.8%)</button>
+              <button type="button" class="cash-pill-btn" id="usCashPill_bil" onclick="selectCashVehicle('us', 'bil')">🛡️ BIL 1-3M美債 (~4.7%)</button>
+              <button type="button" class="cash-pill-btn" id="usCashPill_sweep" onclick="selectCashVehicle('us', 'sweep')">💵 券商活存/Sweep (~4.5%)</button>
+            </div>
+            <div class="cash-vehicle-hint" id="usCashVehicleHint">
+              🏆 <strong>SGOV (超短天期美債 ETF)</strong>：按月配息、淨值極穩，平時享 4.8% 利息，狙擊手開火時 1 秒市價變現換 QLD！
+            </div>
+          </div>
+
+          <div class="holding-input-grid" style="grid-template-columns: 1fr;">
+            <div class="input-mini-wrap">
+              <span class="input-mini-label">保留現金金額 (USD)</span>
+              <input type="number" class="input-mini" id="inputUsCash" min="0" step="100" placeholder="例如: 10000">
+            </div>
+          </div>
+          <div class="holding-summary-row" id="holdUsSummaryCash">
+            <span style="color:var(--muted)" id="holdUsCashMkt">金額: $ 0.00</span>
+            <span class="profit-badge profit-zero" id="holdUsCashBadge" style="color:#60a5fa">佔總資產: 0.0%</span>
+          </div>
+          <div class="cash-yield-preview" id="usCashYieldPreview" style="display:none;"></div>
+        </div>
+
+        <!-- Quick Slider Override -->
+        <div class="form-group" style="margin-top:12px;">
+          <label class="form-label" for="sliderUsW2x">
+            <span style="font-size:11px; color:var(--muted)">或直接滑動設定正二比重 (%)</span>
+            <span class="current-pct" id="labelUsW2x">0%</span>
+          </label>
+          <div class="slider-row">
+            <input type="range" id="sliderUsW2x" min="0" max="85" step="1" value="0">
+            <input type="number" class="number-input" id="inputUsW2x" min="0" max="85" step="1" value="0">
+          </div>
+        </div>
+      </section>
+
+      <!-- Rate Settings -->
+      <section>
+        <div class="settings-section-title">總經利率微調 (持有成本濾網)</div>
+        <div class="form-group">
+          <label class="form-label" for="sliderTwRate">
+            <span>台股基準利率</span>
+            <span class="current-pct" id="labelTwRate">1.5%</span>
+          </label>
+          <div class="slider-row">
+            <input type="range" id="sliderTwRate" min="0" max="6" step="0.25" value="1.5">
+            <input type="number" class="number-input" id="inputTwRate" min="0" max="6" step="0.25" value="1.5">
+          </div>
+        </div>
+        <div class="form-hint">
+          美股無風險利率已自動由 ^IRX 3個月國庫券殖利率連動更新。
+        </div>
+      </section>
+
+    </div><!-- /settings-body -->
+
+    <div class="settings-footer">
+      <button class="btn-reset" id="btnResetSettings">重置預設</button>
+      <button class="btn-save" id="btnSaveSettings">💾 儲存設定</button>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       HELP & GUIDE MODAL (SLIDING PANEL)
+  ══════════════════════════════════════════════════════ -->
+  <div class="settings-overlay" id="helpOverlay" role="dialog" aria-modal="true"
+       aria-labelledby="helpTitle" aria-hidden="true">
+  </div>
+
+  <div class="settings-panel help-panel" id="helpPanel">
+    <div class="settings-drag-handle" aria-hidden="true"></div>
+
+    <div class="settings-header">
+      <h2 id="helpTitle">📖 機構級四維量化指標速查指南</h2>
+      <button class="btn-close-settings" id="btnCloseHelp" aria-label="關閉說明">✕</button>
+    </div>
+
+    <div class="settings-body" style="padding-bottom: 30px;">
+
+      <!-- Card 1: L* 槓桿 -->
+      <div class="help-card" id="help-lstar">
+        <div class="help-card-title">🎯 1. 槓桿儀表盤 L* 是什麼？（目前 1.00 代表什麼？）</div>
+        <div class="help-card-desc">
+          <p><strong>L*（Target Leverage）</strong> 代表系統計算出的「目標總曝險槓桿倍數」：</p>
+          <ul>
+            <li><span class="help-pill-tag">L* = 1.00</span>：<strong>無槓桿純防禦狀態</strong>。代表 <strong>100% 全數持有原型 ETF（0050 或 QQQM），正二持有 0%</strong>！當前市場處於空頭或轉折震盪時，全數退回原型，徹底避開正二的「雙倍跌幅」與震盪期的「波動耗損（Volatility Drag）」。</li>
+            <li><span class="help-pill-tag">L* = 1.40</span>：<strong>強多頭順風區</strong>。配置 <strong>60% 原型 + 40% 正二</strong>，享受複利增長。</li>
+            <li><span class="help-pill-tag">L* = 1.55</span>：<strong>黃金狙擊第一槍</strong>。波段回檔達標且恐慌見頂回退時啟動（45% 原型 + 55% 正二）。</li>
+            <li><span class="help-pill-tag">L* = 1.85</span>：<strong>極致重擊 / 低息順風</strong>。極端恐慌落底或超低息環境（15% 原型 + 85% 正二）。</li>
+          </ul>
+          <p style="margin-top:6px;"><strong>W₂ₓ 目標權重公式</strong>：<code>W₂ₓ* = (L* - 1.00) × 100%</code>（範圍 0% ~ 85%）。永遠保留至少 15% 原型作為極端黑天鵝安全墊！</p>
+        </div>
+      </div>
+
+      <!-- Card 2: 200MA & KAMA -->
+      <div class="help-card" id="help-ma">
+        <div class="help-card-title">📈 2. 為什麼需要 200 日均線 (SMA 200) 與 KAMA 200 互補？</div>
+        <div class="help-card-desc">
+          <p>均線是判定長線「牛熊分水嶺」的最高基準：</p>
+          <ul>
+            <li><strong>SMA 200（傳統 200 日年線）</strong>：全球法人、對沖基金與退休基金共同關注的宏觀生命線。現價在年線之上代表長線多頭格局，年線之下代表長線空頭；乖離率（Bias %）反映短期是否過度超漲或超跌。</li>
+            <li><strong>KAMA 200（考夫曼自適應均線）</strong>：傳統 SMA 在盤整期容易被「假突破」反覆巴皮洗盤。KAMA 內建<strong>效率係數 (ER)</strong>，盤整時均線自動走平變鈍、單邊趨勢時自動加速靈敏，能精準判定真突破與市場象限！</li>
+            <li><strong>兩者互補</strong>：系統以 <code>KAMA 200 + 5日斜率</code> 作為模組一的量化槓桿依據，同時並列 <code>SMA 200</code> 讓你一目了然全市場法人的年線宏觀位階。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Card 3: Four Modules -->
+      <div class="help-card" id="help-modules">
+        <div class="help-card-title">📊 3. 四大正交模組明細代表的白話意義</div>
+        <div class="help-card-desc">
+          <ul>
+            <li><strong>▸ 模組一：微結構趨勢乘數 (L_trend)</strong>：
+              根據現價與 KAMA200 及 5 日斜率判斷三大象限：
+              強多頭順風區 (1.40) / 高檔轉折震盪區 (1.00 退原型) / 空頭主跌防禦區 (0.85 嚴禁接刀)。
+            </li>
+            <li><strong>▸ 模組二：波段回檔 (DD) 與恐慌指標 (V_ratio)</strong>：
+              <strong>根治「買太早（接飛刀）」的核心鎖</strong>！台股使用 σ10/σ60 波動比率，美股使用 VIX/VIX3M 期限結構。恐慌擴散時強制鎖定（🔒 鎖定），嚴禁加碼正二；只有當恐慌連降 2 日確認退潮時，才解鎖加碼。
+            </li>
+            <li><strong>▸ 模組三：總經利率與持倉成本修正 (Carry)</strong>：
+              高息環境 (>4.5%) 融資成本高，乘數降為 0.85x；中性利率 (2.5%~4.5%) 為 1.00x；低息順風 (<2.5%) 放大為 1.08x。
+            </li>
+            <li><strong>▸ 模組四：波動率目標化縮放 (W_vol)</strong>：
+              以基準目標波動率（台股 16%、美股 20%）除以近期 20 日實現波動率，波動劇烈時自動降低槓桿，波動平穩時適度放大（限制在 0.70x ~ 1.25x）。
+            </li>
+            <li><strong>▸ 模組五：高點回落早期偵測與過熱雷達 (Early Peak Warning)</strong>：
+              監測三項領先見頂訊號：(1) 年線正乖離極端過熱 (≥20%/25% 強制封頂正二在 50%~65% 主動停利)；(2) 自 20 日高點急挫 (-2.5%~-4.5%) 或 5MA 跌破 20MA 提早警示並凍結追高；(3) 指數貼近新高但 VIX 5 日急升 ≥15% 或波動比倒掛的高檔隱性背離，協助提早鎖住獲利！
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Card 4: Sniper Mechanism -->
+      <div class="help-card" id="help-sniper">
+        <div class="help-card-title">🎯 4. 黃金狙擊手買點（恐慌退潮確認）</div>
+        <div class="help-card-desc">
+          <ul>
+            <li><span class="help-pill-tag">🔒 鎖定</span>：恐慌指標仍在擴散飆升（美股 V_ratio > 1.05 或台股 > 1.80 且持續上升），即使跌幅再深也<strong>絕對禁止加碼正二</strong>，防止接在半山腰！</li>
+            <li><span class="help-pill-tag">🎯 第一槍</span>：中度深水區（0050 回檔 ≤ -15%，QQQM ≤ -18%）且恐慌指標連續 2 日下降確認退潮 → 目標槓桿推升至 <strong>1.55x</strong>。</li>
+            <li><span class="help-pill-tag">🎯 第二槍</span>：極端恐慌重擊（0050 回檔 ≤ -25%，QQQM ≤ -28%）且恐慌指標跌破警戒線 → 目標槓桿推升至 <strong>1.85x</strong>。</li>
+            <li><span class="help-pill-tag">📡 待命</span>：市場處於正常或輕度回調，狙擊手待命中。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Card 5: Smart Buffer -->
+      <div class="help-card" id="help-buffer">
+        <div class="help-card-title">⚖️ 5. 智能非對稱無交易緩衝帶（為什麼減碼快、加碼慢？）</div>
+        <div class="help-card-desc">
+          <p>偏離度 <code>ΔW = 正二目標權重 - 目前實際持有佔比</code>：</p>
+          <ul>
+            <li><strong>避險減碼（正二 → 原型）</strong>：當 <code>ΔW ≤ -5%</code> 立即觸發！風控第一，保命優先，快跑避開主跌段。</li>
+            <li><strong>抄底加碼（原型 → 正二）</strong>：當 <code>ΔW ≥ +10%</code> 且恐慌收斂確認時才觸發！防止頻繁換股磨損手續費與價差。</li>
+            <li><strong>智能靜音區間</strong>：在 <code>-5% < ΔW < +10%</code> 之間，系統完全靜音，維持現狀零交易成本！</li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── Toast Container ─────────────────────────────────── -->
+  <div class="toast-container" id="toastContainer" aria-live="assertive" aria-atomic="true"></div>
+
+  <!-- ══════════════════════════════════════════════════════
+       AUDIT & PARALLEL UNIVERSE MODAL (SLIDING PANEL)
+  ══════════════════════════════════════════════════════ -->
+  <div class="settings-overlay" id="auditOverlay" role="dialog" aria-modal="true"
+       aria-labelledby="auditTitle" aria-hidden="true">
+  </div>
+
+  <div class="settings-panel audit-panel" id="auditPanel">
+    <div class="settings-drag-handle" aria-hidden="true"></div>
+
+    <div class="settings-header">
+      <h2 id="auditTitle">📋 操作覆盤 & 平行世界檢討室</h2>
+      <button class="btn-close-settings" id="btnCloseAudit" aria-label="關閉覆盤">✕</button>
+    </div>
+
+    <div class="settings-body" style="padding-bottom: 30px;">
+
+      <!-- Market Switch Tabs -->
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div class="audit-market-switch">
+          <button class="audit-tab-btn active" id="btnAuditTabTW" onclick="AuditSystem.setMarket('TW')">🇹🇼 台股</button>
+          <button class="audit-tab-btn" id="btnAuditTabUS" onclick="AuditSystem.setMarket('US')">🇺🇸 美股</button>
+        </div>
+        <button class="btn-reset-anchor" onclick="AuditSystem.setAnchor()" title="以當前市值與現價重新錨定平行宇宙起點">🔄 重設起始基準</button>
+      </div>
+
+      <!-- 1. Parallel Universe 3-Way Comparison Card -->
+      <div class="audit-section-header">
+        <div class="audit-section-title" id="auditUniverseTitle">🌌 台股平行世界推演對決</div>
+      </div>
+      <div class="audit-anchor-subtitle" id="auditAnchorDate">基準起始日: --</div>
+
+      <div class="universe-grid">
+        <!-- Card 1: Real Strategy -->
+        <div class="universe-card card-real">
+          <div class="universe-card-header">
+            <span class="universe-tag">🛡️ 我的動態策略</span>
+            <span class="universe-badge">即時實盤</span>
+          </div>
+          <div class="universe-val" id="uniRealVal">0 元</div>
+          <div class="universe-sub" id="uniRealRoi">+0.0%</div>
+          <div class="universe-note">依量化四維訊號動態調節</div>
+        </div>
+
+        <!-- Card 2: Pure 1X -->
+        <div class="universe-card card-1x">
+          <div class="universe-card-header">
+            <span class="universe-tag" id="uni1xTitle">純 100% 0050</span>
+            <span class="universe-badge">平行世界 A</span>
+          </div>
+          <div class="universe-val" id="uni1xVal">0 元</div>
+          <div class="universe-sub" id="uni1xRoi">+0.0%</div>
+          <div class="universe-diff" id="uni1xDiff">策略領先 +0</div>
+        </div>
+
+        <!-- Card 3: Pure 2X -->
+        <div class="universe-card card-2x">
+          <div class="universe-card-header">
+            <span class="universe-tag" id="uni2xTitle">純 100% 正二死抱</span>
+            <span class="universe-badge">平行世界 B</span>
+          </div>
+          <div class="universe-val" id="uni2xVal">0 元</div>
+          <div class="universe-sub" id="uni2xRoi">+0.0%</div>
+          <div class="universe-diff" id="uni2xDiff">相較死抱少虧 +0</div>
+        </div>
+      </div>
+
+      <!-- 2. Summary Metric Cards -->
+      <div class="audit-metrics-row">
+        <div class="metric-card">
+          <div class="metric-label">歷次操作紀錄</div>
+          <div class="metric-num" id="metricTotalLogs">0</div>
+          <div class="metric-hint">次重要節點</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">避險防禦成功率</div>
+          <div class="metric-num" id="metricHedgeRate">--</div>
+          <div class="metric-hint">成功避開跌幅</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">風控保全 / 超額貢獻</div>
+          <div class="metric-num" id="metricNetPreserved">0 元</div>
+          <div class="metric-hint">相對死抱正二省下</div>
+        </div>
+      </div>
+
+      <!-- 3. Audit Log History List -->
+      <div class="audit-section-header" style="margin-top: 20px;">
+        <div class="audit-section-title">⏱️ 歷次操作檢討與巴皮分析</div>
+      </div>
+
+      <!-- ══════════════════════════════════════════════════════
+           4. 累計績效追蹤區塊 (PerformanceTracker)
+           ══════════════════════════════════════════════════════ -->
+      <div class="audit-section-header" style="margin-top: 24px;">
+        <div class="audit-section-title">📈 累計績效追蹤（對比基準指數基金）</div>
+      </div>
+      <div class="perf-market-switch" style="margin-bottom: 12px;">
+        <button class="audit-tab-btn active" id="btnPerfTabTW" onclick="PerformanceTracker.setMarket('TW'); document.getElementById('btnPerfTabTW').classList.add('active'); document.getElementById('btnPerfTabUS').classList.remove('active');">🇹🇼 台股</button>
+        <button class="audit-tab-btn" id="btnPerfTabUS" onclick="PerformanceTracker.setMarket('US'); document.getElementById('btnPerfTabUS').classList.add('active'); document.getElementById('btnPerfTabTW').classList.remove('active');">🇺🇸 美股</button>
+      </div>
+      <div id="perfContainer">
+        <!-- Rendered by PerformanceTracker.render() -->
+      </div>
+      <div id="auditLogList">
+        <!-- Rendered by AuditSystem.render() -->
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       OTHER HOLDINGS / PORTFOLIO MODAL
+  ══════════════════════════════════════════════════════ -->
+  <div class="pf-modal-overlay" id="pfModalOverlay" role="dialog" aria-modal="true" aria-hidden="true"
+       onclick="if(event.target === this && window.GlobalPortfolio) GlobalPortfolio.closeModal()">
+    <div class="pf-modal" id="pfModalContent"></div>
+  </div>
+
+  <!-- ── Scripts ─────────────────────────────────────────── -->
+  <script src="js/engine.js"></script>
+  <script src="js/perf.js"></script>
+  <script src="js/audit.js"></script>
+  <script src="js/portfolio.js"></script>
+  <script src="js/app.js"></script>
+
+</body>
+</html>

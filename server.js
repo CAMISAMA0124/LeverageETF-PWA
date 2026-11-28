@@ -1,0 +1,468 @@
+'use strict';
+
+const express = require('express');
+const cors = require('cors');
+const yf = require('yahoo-finance2');
+
+const YahooFinance = yf.default;
+const yahooFinance = new YahooFinance({
+  suppressNotices: ['yahooSurvey', 'ripHistorical'],
+});
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(express.static(__dirname));
+
+const PORT = process.env.PORT || 3000;
+
+// ---------------------------------------------------------------------------
+// In-Memory High-Speed Cache
+// ---------------------------------------------------------------------------
+const memoryCache = {
+  bundle: null,
+  bundleTime: 0,
+  quotes: new Map(),      // symbol -> { data, time }
+  histories: new Map(),   // symbol -> { data, time }
+  rates: null,
+  ratesTime: 0,
+  twDirectory: null,      // Map<code, { code, name, market: 'TW'|'TWO', fullSymbol }>
+  twDirectoryTime: 0,
+};
+
+const TTL_QUOTE = 20 * 1000;            // 20s for real-time quotes
+const TTL_HISTORY = 30 * 60 * 1000;     // 30min for historical bars
+const TTL_BUNDLE = 20 * 1000;           // 20s for unified bundle
+const TTL_RATES = 5 * 60 * 1000;        // 5min for FX rates
+const TTL_TW_DIR = 12 * 60 * 60 * 1000; // 12h for TWSE/TPEx Chinese name directory
+
+// Static fallback dictionary for common TW stocks & ETFs (used before or if API fails)
+const FALLBACK_TW_NAMES = {
+  '0050':   { name: '元大台灣50',       market: 'TW' },
+  '00631L': { name: '元大台灣50正2',    market: 'TW' },
+  '00685L': { name: '群益臺灣加權正2',  market: 'TW' },
+  '00663L': { name: '國泰臺灣加權正2',  market: 'TW' },
+  '00675L': { name: '富邦臺灣加權正2',  market: 'TW' },
+  '00632R': { name: '元大台灣50反1',    market: 'TW' },
+  '0056':   { name: '元大高股息',       market: 'TW' },
+  '00878':  { name: '國泰永續高股息',   market: 'TW' },
+  '00919':  { name: '群益台灣精選高息', market: 'TW' },
+  '00929':  { name: '復華台灣科技優息', market: 'TW' },
+  '006208': { name: '富邦台50',         market: 'TW' },
+  '00713':  { name: '元大台灣高息低波', market: 'TW' },
+  '00757':  { name: '統一FANG+',        market: 'TW' },
+  '00662':  { name: '富邦NASDAQ',       market: 'TW' },
+  '00670L': { name: '富邦NASDAQ正2',    market: 'TW' },
+  '00646':  { name: '元大S&P500',       market: 'TW' },
+  '00647L': { name: '元大S&P500正2',    market: 'TW' },
+  '00679B': { name: '元大美債20年',     market: 'TWO' },
+  '00687B': { name: '國泰20年美債',     market: 'TWO' },
+  '00937B': { name: '群益ESG投等債20+', market: 'TWO' },
+  '2330':   { name: '台積電',           market: 'TW' },
+  '2317':   { name: '鴻海',             market: 'TW' },
+  '2454':   { name: '聯發科',           market: 'TW' },
+  '2308':   { name: '台達電',           market: 'TW' },
+  '2382':   { name: '廣達',             market: 'TW' },
+  '2881':   { name: '富邦金',           market: 'TW' },
+  '2882':   { name: '國泰金',           market: 'TW' },
+  '2891':   { name: '中信金',           market: 'TW' },
+  '2412':   { name: '中華電',           market: 'TW' },
+  '5274':   { name: '信驊',             market: 'TWO' },
+};
+
+function buildBaseTwDirectory() {
+  const map = new Map();
+  Object.entries(FALLBACK_TW_NAMES).forEach(([code, info]) => {
+    map.set(code, {
+      code,
+      name: info.name,
+      market: info.market,
+      fullSymbol: `${code}.${info.market}`,
+    });
+  });
+  return map;
+}
+
+async function getTwDirectoryCached() {
+  const now = Date.now();
+  if (memoryCache.twDirectory && (now - memoryCache.twDirectoryTime < TTL_TW_DIR)) {
+    return memoryCache.twDirectory;
+  }
+
+  const dir = memoryCache.twDirectory ? new Map(memoryCache.twDirectory) : buildBaseTwDirectory();
+  const [twseRes, tpexRes] = await Promise.allSettled([
+    fetch('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', {
+      signal: AbortSignal.timeout(4000),
+    }).then(r => (r.ok ? r.json() : [])),
+    fetch('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes', {
+      signal: AbortSignal.timeout(4000),
+    }).then(r => (r.ok ? r.json() : [])),
+  ]);
+
+  let updated = false;
+  if (twseRes.status === 'fulfilled' && Array.isArray(twseRes.value)) {
+    twseRes.value.forEach(row => {
+      const code = String(row.Code || '').trim().toUpperCase();
+      const name = String(row.Name || '').trim();
+      if (code && name) {
+        dir.set(code, { code, name, market: 'TW', fullSymbol: `${code}.TW` });
+        updated = true;
+      }
+    });
+  }
+  if (tpexRes.status === 'fulfilled' && Array.isArray(tpexRes.value)) {
+    tpexRes.value.forEach(row => {
+      const code = String(row.SecuritiesCompanyCode || '').trim().toUpperCase();
+      const name = String(row.CompanyName || '').trim();
+      if (code && name) {
+        dir.set(code, { code, name, market: 'TWO', fullSymbol: `${code}.TWO` });
+        updated = true;
+      }
+    });
+  }
+
+  // Re-apply friendly core names so e.g. 00631L displays nicely
+  Object.entries(FALLBACK_TW_NAMES).forEach(([code, info]) => {
+    const existing = dir.get(code);
+    if (!existing) {
+      dir.set(code, { code, name: info.name, market: info.market, fullSymbol: `${code}.${info.market}` });
+    }
+  });
+
+  memoryCache.twDirectory = dir;
+  if (updated || !memoryCache.twDirectoryTime) {
+    memoryCache.twDirectoryTime = now;
+  }
+  return dir;
+}
+
+function extractTwCode(symbol) {
+  const m = String(symbol || '').trim().toUpperCase().match(/^(\d{4,6}[A-Z]*)\.(TW|TWO)$/);
+  return m ? { code: m[1], suffix: m[2] } : null;
+}
+
+function localizeTwQuote(item, twDir) {
+  if (!item || !item.symbol) return item;
+  const parsed = extractTwCode(item.symbol);
+  if (!parsed || !twDir) return item;
+  const entry = twDir.get(parsed.code);
+  if (entry && entry.name) {
+    return {
+      ...item,
+      zhName: entry.name,
+      shortName: entry.name,
+      longName: entry.name,
+      twMarket: entry.market === 'TWO' ? '上櫃' : '上市',
+    };
+  }
+  return item;
+}
+
+function daysAgo(days) {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d;
+}
+
+/**
+ * Fetch history with cache
+ */
+async function fetchHistoryCached(symbol, daysBack = 400) {
+  const now = Date.now();
+  const cached = memoryCache.histories.get(symbol);
+  if (cached && (now - cached.time < TTL_HISTORY)) {
+    return cached.data;
+  }
+
+  const period1 = daysAgo(daysBack);
+  try {
+    const result = await yahooFinance.chart(symbol, {
+      period1,
+      interval: '1d',
+    });
+
+    const quotes = (result && result.quotes) ? result.quotes : [];
+    const history = quotes
+      .filter((q) => q.close != null)
+      .map((q) => ({
+        t: new Date(q.date).getTime(),
+        c: q.adjClose || q.close,
+      }));
+
+    memoryCache.histories.set(symbol, { data: history, time: now });
+    return history;
+  } catch (err) {
+    if (cached) return cached.data; // fallback to stale cache on network error
+    throw err;
+  }
+}
+
+/**
+ * Fetch quotes with cache
+ */
+async function fetchQuotesCached(symbols) {
+  const now = Date.now();
+  const hasTw = symbols.some(s => /\.(TW|TWO)$/i.test(s) || /^\d{4,6}[A-Z]*$/i.test(s));
+  const twDir = hasTw ? await getTwDirectoryCached().catch(() => buildBaseTwDirectory()) : null;
+
+  // Map requested symbol -> canonical Yahoo symbol (handles OTC stocks queried as .TW or bare code)
+  const reqToCanonical = new Map();
+  const canonicalSymbols = [];
+  symbols.forEach(rawSym => {
+    let canonical = rawSym;
+    const bareMatch = String(rawSym).trim().toUpperCase().match(/^(\d{4,6}[A-Z]*)$/);
+    const twParsed = extractTwCode(rawSym);
+    if (bareMatch && twDir) {
+      const entry = twDir.get(bareMatch[1]);
+      canonical = entry ? entry.fullSymbol : `${bareMatch[1]}.TW`;
+    } else if (twParsed && twDir) {
+      const entry = twDir.get(twParsed.code);
+      if (entry) canonical = entry.fullSymbol;
+    }
+    reqToCanonical.set(rawSym, canonical);
+    if (!canonicalSymbols.includes(canonical)) canonicalSymbols.push(canonical);
+  });
+
+  const toFetch = [];
+  const canonicalResults = {};
+
+  canonicalSymbols.forEach(sym => {
+    const cached = memoryCache.quotes.get(sym);
+    if (cached && (now - cached.time < TTL_QUOTE)) {
+      canonicalResults[sym] = localizeTwQuote(cached.data, twDir);
+    } else {
+      toFetch.push(sym);
+    }
+  });
+
+  if (toFetch.length > 0) {
+    let list = [];
+    try {
+      const liveQuotes = await yahooFinance.quote(toFetch);
+      list = Array.isArray(liveQuotes) ? liveQuotes : [liveQuotes];
+    } catch (err) {
+      console.warn('[Cache] Batch quote fallback to per-symbol:', err.message);
+      const settled = await Promise.allSettled(toFetch.map(sym => yahooFinance.quote(sym)));
+      list = settled
+        .filter(r => r.status === 'fulfilled' && r.value)
+        .map(r => r.value);
+    }
+
+    list.forEach(q => {
+      if (q && q.symbol) {
+        const p = q.regularMarketPrice ?? 0;
+        const pc = q.regularMarketPreviousClose ?? p;
+        const chg = q.regularMarketChange ?? (p - pc);
+        const chgPct = q.regularMarketChangePercent ?? (pc ? (chg / pc) * 100 : 0);
+        const item = localizeTwQuote({
+          symbol: q.symbol,
+          price: p,
+          prevClose: pc,
+          change: chg,
+          changePct: chgPct,
+          ...q
+        }, twDir);
+        memoryCache.quotes.set(q.symbol, { data: item, time: now });
+        canonicalResults[q.symbol] = item;
+      }
+    });
+  }
+
+  const results = {};
+  symbols.forEach(rawSym => {
+    const canonical = reqToCanonical.get(rawSym);
+    const data = canonicalResults[canonical];
+    if (data) {
+      results[rawSym] = canonical !== rawSym
+        ? { ...data, requestedSymbol: rawSym, resolvedSymbol: canonical }
+        : data;
+    }
+  });
+  return results;
+}
+
+/**
+ * Build Unified Fast Bundle
+ */
+async function getUnifiedBundle() {
+  const now = Date.now();
+  if (memoryCache.bundle && (now - memoryCache.bundleTime < TTL_BUNDLE)) {
+    return memoryCache.bundle;
+  }
+
+  const allSymbols = ['0050.TW', '00631L.TW', '00685L.TW', 'QQQM', 'QLD', '^VIX', '^VIX3M', '^IRX'];
+
+  // Parallel fetch: quotes + only necessary histories
+  const [
+    quotesMap,
+    hist0050,
+    histQQQM,
+    histVix,
+    histVix3m,
+  ] = await Promise.all([
+    fetchQuotesCached(allSymbols),
+    fetchHistoryCached('0050.TW', 400).catch(() => []),
+    fetchHistoryCached('QQQM', 400).catch(() => []),
+    fetchHistoryCached('^VIX', 15).catch(() => []),
+    fetchHistoryCached('^VIX3M', 15).catch(() => []),
+  ]);
+
+  const bundle = {
+    batch: quotesMap,
+    tw: {
+      prices: hist0050.map(q => q.c),
+      history: hist0050,
+    },
+    us: {
+      prices: histQQQM.map(q => q.c),
+      history: histQQQM,
+      vixHistory: histVix.map(q => q.c),
+      vix3mHistory: histVix3m.map(q => q.c),
+    },
+    rfRate: quotesMap['^IRX']?.price ?? 4.15,
+    timestamp: now,
+  };
+
+  memoryCache.bundle = bundle;
+  memoryCache.bundleTime = now;
+  return bundle;
+}
+
+// ---------------------------------------------------------------------------
+// API Routes
+// ---------------------------------------------------------------------------
+
+// 1. Unified Fast Bundle (Instant Load)
+app.get('/api/bundle', async (req, res) => {
+  try {
+    const bundle = await getUnifiedBundle();
+    res.json(bundle);
+  } catch (err) {
+    console.error('[/api/bundle]', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2. Batch quotes
+app.get('/api/batch', async (req, res) => {
+  let raw = req.query.symbols || req.query.s || '';
+  let symbols = [];
+  if (Array.isArray(raw)) {
+    symbols = raw.map(s => String(s).trim()).filter(Boolean);
+  } else if (typeof raw === 'string') {
+    symbols = raw.split(',').map(s => s.trim()).filter(Boolean);
+  }
+
+  if (symbols.length === 0) {
+    return res.status(400).json({ error: 'No symbols provided. Use ?symbols=A,B,C' });
+  }
+
+  try {
+    const quotesMap = await fetchQuotesCached(symbols);
+    const list = symbols.map(s => quotesMap[s] || { symbol: s, error: 'Not found' });
+    return res.json(list);
+  } catch (err) {
+    console.error('[/api/batch]', err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// 3. Historical Data
+app.get('/api/history/:symbol', async (req, res) => {
+  const { symbol } = req.params;
+  const days = parseInt(req.query.days, 10) || 400;
+
+  try {
+    const history = await fetchHistoryCached(symbol, days);
+    return res.json({
+      symbol,
+      history,
+      closes: history.map((q) => q.c),
+    });
+  } catch (err) {
+    console.error(`[/api/history/${symbol}]`, err.message);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. Single Quote
+app.get('/api/quote/:symbol', async (req, res) => {
+  const { symbol } = req.params;
+  try {
+    const [quotesMap, history] = await Promise.all([
+      fetchQuotesCached([symbol]),
+      fetchHistoryCached(symbol, 400).catch(() => []),
+    ]);
+
+    const meta = quotesMap[symbol] || null;
+    return res.json({ meta, history, closes: history.map(q => q.c) });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// 5. Taiwan Stocks Chinese Name Directory (TWSE + TPEx)
+app.get('/api/tw-names', async (req, res) => {
+  try {
+    const dir = await getTwDirectoryCached();
+    const names = {};
+    dir.forEach((v, k) => { names[k] = v; });
+    return res.json({ success: true, count: dir.size, names });
+  } catch (err) {
+    const dir = buildBaseTwDirectory();
+    const names = {};
+    dir.forEach((v, k) => { names[k] = v; });
+    return res.json({ success: true, fallback: true, count: dir.size, names });
+  }
+});
+
+// 6. Exchange Rates (all -> TWD)
+app.get('/api/rates', async (req, res) => {
+  const now = Date.now();
+  if (memoryCache.rates && (now - memoryCache.ratesTime < TTL_RATES)) {
+    return res.json(memoryCache.rates);
+  }
+  try {
+    const quotesMap = await fetchQuotesCached(['TWD=X', 'JPYTWD=X']);
+    const usdTwd = quotesMap['TWD=X']?.price || 32.2;
+    const jpyTwd = quotesMap['JPYTWD=X']?.price || (usdTwd / 150);
+    const payload = {
+      success: true,
+      rates: {
+        TWD: 1,
+        USD: parseFloat(usdTwd.toFixed(3)),
+        JPY: parseFloat(jpyTwd.toFixed(4)),
+      },
+      updatedAt: now,
+    };
+    memoryCache.rates = payload;
+    memoryCache.ratesTime = now;
+    return res.json(payload);
+  } catch (err) {
+    console.warn('[/api/rates]', err.message);
+    return res.json({
+      success: true,
+      fallback: true,
+      rates: { TWD: 1, USD: 32.2, JPY: 0.215 },
+      updatedAt: now,
+    });
+  }
+});
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `Unknown API route: ${req.path}` });
+});
+
+// Start Server locally (Vercel serverless imports module.exports = app directly)
+if (!process.env.VERCEL && require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`LeverageETF server running on port ${PORT}`);
+    console.log(`  Local URL: http://localhost:${PORT}`);
+    console.log('  Pre-warming cache in background...');
+    getUnifiedBundle()
+      .then(() => console.log('  Cache pre-warmed! First page load will be INSTANT.'))
+      .catch(err => console.warn('  Pre-warm notice:', err.message));
+  });
+}
+
+module.exports = app;

@@ -600,6 +600,20 @@
 
     <div class="settings-body">
 
+      <!-- Auto Sync from Global Portfolio -->
+      <div class="settings-sync-box" id="settingsSyncBox">
+        <div class="settings-sync-top">
+          <label class="settings-sync-toggle">
+            <input type="checkbox" id="chkAutoSyncPortfolio" checked>
+            <span>🔗 自動抓取「全資產」內相同標的</span>
+          </label>
+          <button type="button" class="pf-mini-btn" id="btnSyncFromPortfolio">🔄 立即抓取</button>
+        </div>
+        <div class="settings-sync-status" id="settingsSyncStatus">
+          檢查「全資產」內是否有 0050 / 00631L / 00685L / QQQM / QLD…
+        </div>
+      </div>
+
       <!-- TW Holdings -->
       <section>
         <div class="settings-section-title">🇹🇼 台股現有持股與均價</div>
@@ -635,7 +649,7 @@
         <!-- 0050 Holding -->
         <div class="holding-card">
           <div class="holding-card-header">
-            <span class="holding-ticker-name">0050 元大台灣50 (原型)</span>
+            <span class="holding-ticker-name">0050 元大台灣50 (原型)<span class="holding-sync-badge hidden" id="syncBadge0050">🔗 已抓取全資產</span></span>
             <span class="holding-cur-price" id="holdTwCur0050">市價: --</span>
           </div>
           <div class="holding-input-grid">
@@ -657,7 +671,7 @@
         <!-- 00631L Holding -->
         <div class="holding-card">
           <div class="holding-card-header">
-            <span class="holding-ticker-name">00631L 元大台灣50正2</span>
+            <span class="holding-ticker-name">00631L 元大台灣50正2<span class="holding-sync-badge hidden" id="syncBadge00631L">🔗 已抓取全資產</span></span>
             <span class="holding-cur-price" id="holdTwCur00631L">市價: --</span>
           </div>
           <div class="holding-input-grid">
@@ -679,7 +693,7 @@
         <!-- 00685L Holding (Capital 2X) -->
         <div class="holding-card">
           <div class="holding-card-header">
-            <span class="holding-ticker-name">00685L 群益臺灣加權正2</span>
+            <span class="holding-ticker-name">00685L 群益臺灣加權正2<span class="holding-sync-badge hidden" id="syncBadge00685L">🔗 已抓取全資產</span></span>
             <span class="holding-cur-price" id="holdTwCur00685L">市價: --</span>
           </div>
           <div class="holding-input-grid">
@@ -779,7 +793,7 @@
         <!-- QQQM Holding -->
         <div class="holding-card">
           <div class="holding-card-header">
-            <span class="holding-ticker-name">QQQM 那斯達克100 (原型)</span>
+            <span class="holding-ticker-name">QQQM 那斯達克100 (原型)<span class="holding-sync-badge hidden" id="syncBadgeQQQM">🔗 已抓取全資產</span></span>
             <span class="holding-cur-price" id="holdUsCurQQQM">市價: --</span>
           </div>
           <div class="holding-input-grid">
@@ -801,7 +815,7 @@
         <!-- QLD Holding -->
         <div class="holding-card">
           <div class="holding-card-header">
-            <span class="holding-ticker-name">QLD 那斯達克100正2</span>
+            <span class="holding-ticker-name">QLD 那斯達克100正2<span class="holding-sync-badge hidden" id="syncBadgeQLD">🔗 已抓取全資產</span></span>
             <span class="holding-cur-price" id="holdUsCurQLD">市價: --</span>
           </div>
           <div class="holding-input-grid">

@@ -44,6 +44,8 @@ const state = {
     usCurrentW2x: 0,     // user-set current QLD weight %
     rfRate: null,        // US risk-free rate from ^IRX (auto-fetched)
     twRfRate: 1.5,       // Taiwan base rate (editable)
+    autoSyncFromPortfolio: true, // auto-fetch matching core holdings from GlobalPortfolio
+    syncedFromPortfolioKeys: [], // tracks keys populated from GlobalPortfolio
     lastUpdated: null,
   },
   isLoading: false,
@@ -166,15 +168,162 @@ function loadSettings() {
   }
 }
 
-function saveSettings() {
+function saveSettings(silent = false) {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
-    showToast('設定已儲存', 'success');
+    if (!silent) showToast('設定已儲存', 'success');
   } catch (e) {
     console.error('[App] Failed to save settings:', e);
-    showToast('儲存失敗', 'error');
+    if (!silent) showToast('儲存失敗', 'error');
   }
 }
+
+/**
+ * 自動從 GlobalPortfolio (全部資產) 抓取與核心策略相同的標的：
+ * 台股：0050、00631L (0050正二)、00685L (群益正二)
+ * 美股：QQQM、QLD
+ */
+function updateSettingsSyncBadges(linkedData) {
+  const linked = linkedData || window.GlobalPortfolio?.getCoreFromOtherAssets?.();
+  const autoOn = state.settings.autoSyncFromPortfolio !== false;
+
+  const chk = document.getElementById('chkAutoSyncPortfolio');
+  if (chk) chk.checked = autoOn;
+
+  const badgeMap = {
+    'tw:0050': 'syncBadge0050',
+    'tw:00631L': 'syncBadge00631L',
+    'tw:00685L': 'syncBadge00685L',
+    'us:QQQM': 'syncBadgeQQQM',
+    'us:QLD': 'syncBadgeQLD',
+  };
+  const syncedSet = new Set(state.settings.syncedFromPortfolioKeys || []);
+
+  Object.entries(badgeMap).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const isLinkedNow = autoOn && linked?.matchedKeys?.has(k) && syncedSet.has(k);
+    el.classList.toggle('hidden', !isLinkedNow);
+  });
+
+  const statusEl = document.getElementById('settingsSyncStatus');
+  if (statusEl) {
+    if (!autoOn) {
+      statusEl.innerHTML = '已關閉自動抓取（可隨時點擊「🔄 立即抓取」手動同步）。';
+    } else if (linked?.matchedLabels?.length > 0) {
+      statusEl.innerHTML = `✅ 已自動從「全資產」帶入：<strong>${linked.matchedLabels.join('、')}</strong>（全資產總額不重複計算）`;
+    } else {
+      statusEl.textContent = '目前「全資產」內尚無 0050 / 00631L / 00685L / QQQM / QLD。';
+    }
+  }
+}
+
+function recalculateDashboardAfterSync() {
+  runEngine();
+  renderPrices('TW');
+  renderPrices('US');
+  renderMarketResult('TW');
+  renderMarketResult('US');
+  renderTradeRecommendation('TW');
+  renderTradeRecommendation('US');
+  renderCrossMarket();
+  if (window.AuditSystem) AuditSystem.render();
+}
+
+function syncCoreHoldingsFromPortfolio({ force = false, silent = false } = {}) {
+  const linked = window.GlobalPortfolio?.getCoreFromOtherAssets?.();
+  if (!linked) return false;
+
+  const autoOn = state.settings.autoSyncFromPortfolio !== false;
+  if (!force && !autoOn) {
+    updateSettingsSyncBadges(linked);
+    return false;
+  }
+
+  if (!state.settings.holdings) state.settings.holdings = { tw: {}, us: {} };
+  if (!state.settings.holdings.tw) state.settings.holdings.tw = {};
+  if (!state.settings.holdings.us) state.settings.holdings.us = {};
+
+  const prevSynced = new Set(state.settings.syncedFromPortfolioKeys || []);
+  const nextSynced = [];
+  let changed = false;
+
+  const coreKeys = [
+    ['tw', '0050'],
+    ['tw', '00631L'],
+    ['tw', '00685L'],
+    ['us', 'QQQM'],
+    ['us', 'QLD'],
+  ];
+
+  coreKeys.forEach(([mkt, key]) => {
+    const fullKey = `${mkt}:${key}`;
+    const incoming = linked[mkt]?.[key];
+    const current = state.settings.holdings[mkt][key] || { shares: 0, avgPrice: 0 };
+
+    if (incoming && incoming.shares > 0) {
+      if (current.shares !== incoming.shares || current.avgPrice !== incoming.avgPrice || !prevSynced.has(fullKey)) {
+        state.settings.holdings[mkt][key] = {
+          shares: incoming.shares,
+          avgPrice: incoming.avgPrice,
+        };
+        changed = true;
+      }
+      nextSynced.push(fullKey);
+    } else if (prevSynced.has(fullKey)) {
+      // 原本是由「全資產」帶入的，使用者從「全資產」刪除後一併歸零
+      state.settings.holdings[mkt][key] = { shares: 0, avgPrice: 0 };
+      changed = true;
+    }
+  });
+
+  state.settings.syncedFromPortfolioKeys = nextSynced;
+
+  const twStats = calcPortfolioStats('TW');
+  if (twStats.totalMktVal > 0) {
+    const nextTwW2x = Math.round(twStats.w2xActual * 10) / 10;
+    if (state.settings.twCurrentW2x !== nextTwW2x) {
+      state.settings.twCurrentW2x = nextTwW2x;
+      changed = true;
+    }
+  } else if (changed && prevSynced.size > 0 && !linked.matchedKeys.has('tw:0050') && !linked.matchedKeys.has('tw:00631L') && !linked.matchedKeys.has('tw:00685L')) {
+    state.settings.twCurrentW2x = 0;
+  }
+
+  const usStats = calcPortfolioStats('US');
+  if (usStats.totalMktVal > 0) {
+    const nextUsW2x = Math.round(usStats.w2xActual * 10) / 10;
+    if (state.settings.usCurrentW2x !== nextUsW2x) {
+      state.settings.usCurrentW2x = nextUsW2x;
+      changed = true;
+    }
+  } else if (changed && prevSynced.size > 0 && !linked.matchedKeys.has('us:QQQM') && !linked.matchedKeys.has('us:QLD')) {
+    state.settings.usCurrentW2x = 0;
+  }
+
+  if (changed) {
+    saveSettings(true);
+    if (document.getElementById('settingsPanel')?.classList.contains('open')) {
+      applySettingsToUI();
+    } else {
+      updateHoldingsUI();
+    }
+    if (state.tw.prices.length > 0 || state.us.prices.length > 0) {
+      recalculateDashboardAfterSync();
+    }
+  }
+  updateSettingsSyncBadges(linked);
+
+  if (!silent && typeof showToast === 'function') {
+    if (linked.matchedLabels.length > 0) {
+      showToast(`🔗 已從全資產自動抓取：${linked.matchedLabels.join('、')}`, 'success');
+    } else {
+      showToast('目前全資產中沒有 0050 / 00631L / 00685L / QQQM / QLD', 'info');
+    }
+  }
+  return changed;
+}
+window.syncCoreHoldingsFromPortfolio = syncCoreHoldingsFromPortfolio;
 
 function resetSettings() {
   state.settings.twCurrentW2x = 0;
@@ -379,6 +528,9 @@ function runEngine() {
   try {
     const twPort = calcPortfolioStats('TW');
     const twActualW2x = twPort.totalMktVal > 0 ? twPort.w2xActual : state.settings.twCurrentW2x;
+    if (twPort.totalMktVal > 0) {
+      state.settings.twCurrentW2x = Math.round(twPort.w2xActual * 10) / 10;
+    }
 
     const globalVixQuote = state.us.batch['^VIX']?.price ?? state.us.batch['^VIX']?.regularMarketPrice ?? null;
     const twVixHist = (state.tw.vixHistory && state.tw.vixHistory.length > 0)
@@ -399,6 +551,9 @@ function runEngine() {
 
     const usPort = calcPortfolioStats('US');
     const usActualW2x = usPort.totalMktVal > 0 ? usPort.w2xActual : state.settings.usCurrentW2x;
+    if (usPort.totalMktVal > 0) {
+      state.settings.usCurrentW2x = Math.round(usPort.w2xActual * 10) / 10;
+    }
 
     // US computation
     const usVixQuote = state.us.batch['^VIX']?.price ?? state.us.batch['^VIX']?.regularMarketPrice ?? 20;
@@ -1547,6 +1702,9 @@ window.closeHelp = closeHelp;
 function openSettings() {
   closeHelp();
   if (window.AuditSystem) AuditSystem.closeAudit();
+  if (state.settings.autoSyncFromPortfolio !== false) {
+    syncCoreHoldingsFromPortfolio({ silent: true });
+  }
   document.getElementById('settingsOverlay').classList.add('open');
   document.getElementById('settingsPanel').classList.add('open');
   document.getElementById('settingsOverlay').setAttribute('aria-hidden', 'false');
@@ -1614,6 +1772,7 @@ function applySettingsToUI() {
   const usCashType = hUS.cashType || 'sgov';
   selectCashVehicle('us', usCashType);
 
+  updateSettingsSyncBadges();
   updateHoldingsUI();
 }
 
@@ -1693,16 +1852,39 @@ window.closeToast = function(btn) {
 // ═══════════════════════════════════════════════════════════════════
 
 function bootstrap() {
-  // 1. Load persisted settings
+  // 1. Load persisted settings & sync matching core holdings from GlobalPortfolio
   loadSettings();
+  if (state.settings.autoSyncFromPortfolio !== false) {
+    syncCoreHoldingsFromPortfolio({ silent: true });
+  }
 
   // 2. Register service worker
   registerServiceWorker();
 
-  // 3. Bind settings sliders
+  // 3. Bind settings sliders & auto-sync controls
   bindSliderInput('sliderTwW2x', 'inputTwW2x', 'labelTwW2x');
   bindSliderInput('sliderUsW2x', 'inputUsW2x', 'labelUsW2x');
   bindSliderInput('sliderTwRate', 'inputTwRate', 'labelTwRate');
+
+  const chkAutoSync = document.getElementById('chkAutoSyncPortfolio');
+  if (chkAutoSync) {
+    chkAutoSync.checked = state.settings.autoSyncFromPortfolio !== false;
+    chkAutoSync.addEventListener('change', () => {
+      state.settings.autoSyncFromPortfolio = chkAutoSync.checked;
+      saveSettings(true);
+      if (chkAutoSync.checked) {
+        syncCoreHoldingsFromPortfolio({ force: true, silent: false });
+      } else {
+        updateSettingsSyncBadges();
+      }
+    });
+  }
+  const btnSyncNow = document.getElementById('btnSyncFromPortfolio');
+  if (btnSyncNow) {
+    btnSyncNow.addEventListener('click', () => {
+      syncCoreHoldingsFromPortfolio({ force: true, silent: false });
+    });
+  }
 
   
   // Bind Holdings & Avg Price inputs

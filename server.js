@@ -2,6 +2,8 @@
 
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
 const yf = require('yahoo-finance2');
 
 const YahooFinance = yf.default;
@@ -37,12 +39,45 @@ const vaultStore = new Map(); // code -> { payload, createdAt, expiresAt }
 const VAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 小時
 const VAULT_MAX_SLOTS = 500;
 const VAULT_MAX_BYTES = 512 * 1024; // 每份 512 KB 上限
+const LOCAL_VAULT_FILE = !process.env.VERCEL ? path.join(__dirname, '.vault_local.json') : null;
+
+function loadLocalVaultFromDisk() {
+  if (!LOCAL_VAULT_FILE) return;
+  try {
+    if (!fs.existsSync(LOCAL_VAULT_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(LOCAL_VAULT_FILE, 'utf8'));
+    const now = Date.now();
+    Object.entries(raw || {}).forEach(([code, entry]) => {
+      if (entry && entry.expiresAt > now) vaultStore.set(code, entry);
+    });
+  } catch (e) {
+    console.warn('[Vault] Local load notice:', e.message);
+  }
+}
+
+function saveLocalVaultToDisk() {
+  if (!LOCAL_VAULT_FILE) return;
+  try {
+    const obj = {};
+    for (const [code, entry] of vaultStore) obj[code] = entry;
+    fs.writeFileSync(LOCAL_VAULT_FILE, JSON.stringify(obj), 'utf8');
+  } catch (e) {
+    console.warn('[Vault] Local save notice:', e.message);
+  }
+}
+
+loadLocalVaultFromDisk();
 
 function vaultCleanup() {
   const now = Date.now();
+  let removed = false;
   for (const [code, entry] of vaultStore) {
-    if (entry.expiresAt <= now) vaultStore.delete(code);
+    if (entry.expiresAt <= now) {
+      vaultStore.delete(code);
+      removed = true;
+    }
   }
+  if (removed) saveLocalVaultToDisk();
 }
 
 function vaultGenCode() {
@@ -506,6 +541,7 @@ app.post('/api/vault/save', (req, res) => {
     createdAt: now,
     expiresAt,
   });
+  saveLocalVaultToDisk();
 
   return res.json({
     success: true,
@@ -529,6 +565,7 @@ app.get('/api/vault/load/:code', (req, res) => {
   }
   if (entry.expiresAt <= Date.now()) {
     vaultStore.delete(code);
+    saveLocalVaultToDisk();
     return res.status(410).json({ error: '此暫存代碼已過期（24 小時有效）' });
   }
   return res.json({

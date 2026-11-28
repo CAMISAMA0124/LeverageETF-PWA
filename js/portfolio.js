@@ -36,6 +36,63 @@ window.GlobalPortfolio = (() => {
   const CASH_ASSET_TYPES = new Set(['twd_cash', 'usd_cash']);
   const STOCK_ASSET_TYPES = new Set(['tw_stock', 'tw_etf', 'us_stock', 'us_etf', 'bond']);
 
+  // 核心策略對應標的（可自動從「全資產」同步至「設定」）
+  const CORE_TICKER_MAP = {
+    '0050':   { market: 'tw', key: '0050',   label: '0050' },
+    '00631L': { market: 'tw', key: '00631L', label: '00631L' },
+    '00685L': { market: 'tw', key: '00685L', label: '00685L' },
+    'QQQM':   { market: 'us', key: 'QQQM',   label: 'QQQM' },
+    'QLD':    { market: 'us', key: 'QLD',    label: 'QLD' },
+  };
+
+  function matchCoreTicker(symbol) {
+    const clean = String(symbol || '').trim().toUpperCase().replace(/\.(TW|TWO)$/i, '');
+    return CORE_TICKER_MAP[clean] || null;
+  }
+
+  function getCoreFromOtherAssets(data) {
+    const d = data || load();
+    const res = {
+      tw: {},
+      us: {},
+      matchedKeys: new Set(),
+      matchedLabels: [],
+    };
+    const buckets = {};
+    (d.otherAssets || []).forEach(a => {
+      const m = matchCoreTicker(a.symbol);
+      const shares = Number(a.shares) || 0;
+      if (!m || shares <= 0) return;
+      const bucketId = `${m.market}:${m.key}`;
+      if (!buckets[bucketId]) {
+        buckets[bucketId] = { ...m, shares: 0, totalCost: 0, weightedFallbackCost: 0, count: 0 };
+      }
+      const b = buckets[bucketId];
+      const costOrig = Number(a.totalCost) > 0
+        ? Number(a.totalCost)
+        : (Number(a.avgCost) > 0 ? shares * Number(a.avgCost) : 0);
+      b.shares += shares;
+      b.totalCost += costOrig;
+      b.count += 1;
+    });
+
+    Object.entries(buckets).forEach(([bucketId, b]) => {
+      const avgPrice = (b.shares > 0 && b.totalCost > 0)
+        ? Math.round((b.totalCost / b.shares) * 10000) / 10000
+        : 0;
+      res[b.market][b.key] = {
+        shares: Math.round(b.shares * 10000) / 10000,
+        avgPrice,
+        totalCost: b.totalCost,
+        count: b.count,
+      };
+      res.matchedKeys.add(bucketId);
+      res.matchedLabels.push(b.label);
+    });
+
+    return res;
+  }
+
   // Built-in core fallback TW Chinese names (updated dynamically from /api/tw-names)
   let _twNameMap = {
     '0050':   { name: '元大台灣50',       market: 'TW' },
@@ -369,6 +426,9 @@ window.GlobalPortfolio = (() => {
     const _calc = window.calcPortfolioStats;
     const usdTwd = getActiveUsdTwd(data);
     const missingCostLabels = [];
+    const linked = getCoreFromOtherAssets(data);
+    const autoSyncOn = _state.settings?.autoSyncFromPortfolio !== false;
+    const linkedFromOtherLabels = [];
 
     const empty = {
       twEqVal: 0, twEqCost: 0, twEqPnl: 0, twCash: 0, twTodayPnl: 0, twExposure: 0,
@@ -376,6 +436,7 @@ window.GlobalPortfolio = (() => {
       usEqValUSD: 0, usCashUSD: 0,
       items: [],
       missingCostLabels,
+      linkedFromOtherLabels,
     };
     if (typeof _calc !== 'function') return empty;
 
@@ -395,6 +456,10 @@ window.GlobalPortfolio = (() => {
     const items = [];
 
     twSpecs.forEach(sp => {
+      if (autoSyncOn && linked.matchedKeys.has(`tw:${sp.key}`)) {
+        linkedFromOtherLabels.push(sp.key);
+        return; // 已在 otherAssets 計算，避免重複計入總資產
+      }
       const it = tw.items?.[sp.key] || {};
       const sh = Number(it.shares) || 0;
       const val = Number(it.val) || 0;
@@ -437,6 +502,10 @@ window.GlobalPortfolio = (() => {
 
     let usEqValUSD = 0, usEqCostUSD = 0, usEqPnlUSD = 0, usTodayPnlUSD = 0, usExposureUSD = 0;
     usSpecs.forEach(sp => {
+      if (autoSyncOn && linked.matchedKeys.has(`us:${sp.key}`)) {
+        linkedFromOtherLabels.push(sp.key);
+        return; // 已在 otherAssets 計算，避免重複計入總資產
+      }
       const it = us.items?.[sp.key] || {};
       const sh = Number(it.shares) || 0;
       const val = Number(it.val) || 0;
@@ -489,6 +558,7 @@ window.GlobalPortfolio = (() => {
       usCashUSD: Number(us.cash) || 0,
       items,
       missingCostLabels,
+      linkedFromOtherLabels,
     };
   }
 
@@ -978,6 +1048,11 @@ window.GlobalPortfolio = (() => {
           <h3>🛡️ 已連動之正二核心部位明細（自動同步系統設定）</h3>
           <button type="button" class="pf-mini-btn" onclick="openSettings()">⚙️ 前往編輯核心持股</button>
         </div>
+        ${s.core.linkedFromOtherLabels?.length > 0
+          ? `<div style="font-size:11px;color:#93c5fd;background:rgba(59,130,246,0.09);border:1px solid rgba(59,130,246,0.28);border-radius:8px;padding:7px 10px;margin-bottom:10px;">
+               🔗 <strong>${escapeHtml(s.core.linkedFromOtherLabels.join('、'))}</strong> 已從上方「其他持股與自訂資產明細」自動同步至「⚙️ 設定」，故維持在上方計算總額，<strong>不重複計入</strong>本表。
+             </div>`
+          : ''}
         <div class="pf-core-table-wrap">
           <table class="pf-core-table">
             <thead>
@@ -991,7 +1066,7 @@ window.GlobalPortfolio = (() => {
             </thead>
             <tbody>
               ${s.core.items.length === 0 && s.coreCashTWD === 0
-                ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px;">尚未於「⚙️ 設定」填入核心持股或現金</td></tr>`
+                ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px;">${s.core.linkedFromOtherLabels?.length > 0 ? '核心持股皆已由上方「全資產明細」連動管理' : '尚未於「⚙️ 設定」填入核心持股或現金'}</td></tr>`
                 : s.core.items.map(it => `
                     <tr>
                       <td><strong>${escapeHtml(it.name || it.symbol)}</strong> <span class="pf-tag-mini">${it.market === 'TW' ? '台股' : '美股'}${it.lev > 1 ? ` · ${it.lev}倍` : ''}</span></td>
@@ -1027,6 +1102,9 @@ window.GlobalPortfolio = (() => {
     const extraBadge = (item.divTWD > 0 || item.realTWD !== 0)
       ? `<span class="pf-tag-div">含息/已實現</span>`
       : '';
+    const syncTag = (matchCoreTicker(item.symbol) && window.state?.settings?.autoSyncFromPortfolio !== false)
+      ? `<span class="pf-tag-sync">🔗 已同步至設定</span>`
+      : '';
 
     const currText = item.currency === 'TWD' ? '新台幣' : (item.currency === 'USD' ? '美元' : item.currency);
     const displaySym = (item.currency === 'TWD' && /\.(TW|TWO)$/i.test(item.symbol || ''))
@@ -1048,7 +1126,7 @@ window.GlobalPortfolio = (() => {
           <div class="pf-row-meta">
             <div class="pf-row-title">
               <strong>${escapeHtml(item.name || item.symbol || '未命名資產')}</strong>
-              ${levTag}${extraBadge}
+              ${levTag}${extraBadge}${syncTag}
             </div>
             <div class="pf-row-sub">${subText}</div>
             ${quoteBadge}
@@ -1312,6 +1390,9 @@ window.GlobalPortfolio = (() => {
         d.otherAssets.push(newObj);
       }
       save(d);
+      if (typeof window.syncCoreHoldingsFromPortfolio === 'function') {
+        window.syncCoreHoldingsFromPortfolio({ silent: true });
+      }
       closeModal();
       render();
       if (symbol && STOCK_ASSET_TYPES.has(type) && !fetchedLivePrice) {
@@ -1440,6 +1521,9 @@ window.GlobalPortfolio = (() => {
     const d = load();
     d.otherAssets = d.otherAssets.filter(a => a.id !== id);
     save(d);
+    if (typeof window.syncCoreHoldingsFromPortfolio === 'function') {
+      window.syncCoreHoldingsFromPortfolio({ silent: true });
+    }
     closeModal();
     render();
     if (typeof window.showToast === 'function') window.showToast('已刪除該筆資產', 'info');
@@ -1455,6 +1539,7 @@ window.GlobalPortfolio = (() => {
       __app: 'leverage_etf_portfolio',
       __exportedAt: new Date().toISOString(),
       data: load(),
+      settings: window.state?.settings || null,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1463,6 +1548,16 @@ window.GlobalPortfolio = (() => {
     a.download = `全資產績效備份_${todayStr()}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function restoreSettingsFromPayload(rawPayload) {
+    if (!rawPayload?.settings || typeof rawPayload.settings !== 'object') return;
+    try {
+      localStorage.setItem('leverage_etf_settings', JSON.stringify(rawPayload.settings));
+      if (window.state?.settings) {
+        Object.assign(window.state.settings, rawPayload.settings);
+      }
+    } catch (e) {}
   }
 
   function importJSON(inputEl) {
@@ -1478,6 +1573,10 @@ window.GlobalPortfolio = (() => {
         }
         const merged = Object.assign(defaultData(), imported);
         save(merged);
+        restoreSettingsFromPayload(parsed);
+        if (typeof window.syncCoreHoldingsFromPortfolio === 'function') {
+          window.syncCoreHoldingsFromPortfolio({ silent: true });
+        }
         closeModal();
         render();
         refreshQuotes(true);
@@ -1503,6 +1602,7 @@ window.GlobalPortfolio = (() => {
         __app: 'leverage_etf_portfolio',
         __savedAt: new Date().toISOString(),
         data: load(),
+        settings: window.state?.settings || null,
       };
 
       const res = await fetch('/api/vault/save', {
@@ -1571,6 +1671,10 @@ window.GlobalPortfolio = (() => {
 
       const merged = Object.assign(defaultData(), imported);
       save(merged);
+      restoreSettingsFromPayload(rawPayload);
+      if (typeof window.syncCoreHoldingsFromPortfolio === 'function') {
+        window.syncCoreHoldingsFromPortfolio({ silent: true });
+      }
       closeModal();
       render();
       refreshQuotes(true);
@@ -1592,6 +1696,9 @@ window.GlobalPortfolio = (() => {
   return {
     init: () => {
       localizeStoredTwAssets();
+      if (typeof window.syncCoreHoldingsFromPortfolio === 'function') {
+        window.syncCoreHoldingsFromPortfolio({ silent: true });
+      }
       Promise.all([fetchRates(), fetchTwNames()]).then(() => render());
       render();
     },
@@ -1613,5 +1720,7 @@ window.GlobalPortfolio = (() => {
     vaultSave,
     vaultLoad,
     detectSymbolMeta,
+    matchCoreTicker,
+    getCoreFromOtherAssets,
   };
 })();
